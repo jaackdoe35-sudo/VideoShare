@@ -66,7 +66,7 @@ class MainActivity : Activity() {
             isClickable = false
             isFocusable = false
         }
-        root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(playerView)
 
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         panel.addView(aspectButton, marginParams(0, 0, 0, 8))
 
         controls.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(controls)
     }
 
     private fun marginParams(l: Int, t: Int, r: Int, b: Int): LinearLayout.LayoutParams {
@@ -316,8 +316,6 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        // Do not pause presentation playback here. Android may briefly pause/focus the
-        // activity while the call app or projection UI is being brought to the front.
     }
 
     override fun onDestroy() {
