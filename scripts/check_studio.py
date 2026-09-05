@@ -1,10 +1,18 @@
 from pathlib import Path
 p=Path('app/src/main/java/com/videoshare/app/StudioActivity.kt')
 s=p.read_text()
-checks=['queryName(', 'guessMime(', 'escapeName(', 'uploadMime', 'private fun poll(']
-for x in checks:
-    if x in s and x in ('queryName(', 'guessMime(', 'escapeName('):
-        raise SystemExit(f'unresolved helper remains: {x}')
-for required in ['private fun poll(', 'private fun downloadResult(', 'private fun findAudioTuple(', 'private fun wavFromSamples(']:
-    if required not in s: raise SystemExit(f'missing required method: {required}')
+for x in ('queryName(', 'guessMime(', 'escapeName('):
+    if x in s: raise SystemExit(f'unresolved helper remains: {x}')
+required=(
+    'private fun poll(',
+    'private fun downloadResult(',
+    'private fun findAudioTuple(',
+    'private fun wavFromSamples(',
+    'generate_tts_audio',
+    'hugging-apps-wan2-2-animate-2-14b.hf.space',
+    'generateWanAnimate(',
+    'call(space, "animate"',
+)
+for x in required:
+    if x not in s: raise SystemExit(f'missing required Studio runtime element: {x}')
 print('Studio source checks passed')
