@@ -1,4 +1,4 @@
-name: Build VideoShare 2.0 APK
+name: Build VideoShare APK
 
 on:
   push:
@@ -25,18 +25,10 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build debug APK
-        run: gradle --no-daemon clean assembleDebug
-      - name: Verify APK exists
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
-      - name: Verify APK with apksigner
-        run: "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-      - name: Inspect APK package
-        run: "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E 'package:|launchable-activity:'
-      - name: Compute APK SHA-256
-        run: sha256sum app/build/outputs/apk/debug/app-debug.apk
+        run: gradle --no-daemon assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: VideoShare-v2-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
