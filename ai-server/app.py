@@ -2,7 +2,7 @@ import os
 import tempfile
 from pathlib import Path
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
 app = FastAPI(title="VideoShare AI Studio", version="0.1.0")
 
@@ -28,7 +28,7 @@ async def voice_generate(reference: UploadFile = File(...), text: str = Form(...
             raise HTTPException(503, f"voice engine is not installed: {e}")
         except Exception as e:
             raise HTTPException(500, f"voice generation failed: {e}")
-        return FileResponse(out, media_type="audio/wav", filename="videoshare-voice.wav")
+        return Response(content=out.read_bytes(), media_type="audio/wav", headers={"Content-Disposition": "attachment; filename=videoshare-voice.wav"})
 
 @app.post("/v1/video/animate")
 async def video_animate(image: UploadFile = File(...), motion: UploadFile = File(...), mode: str = Form("Automatic")):
@@ -45,4 +45,4 @@ async def video_animate(image: UploadFile = File(...), motion: UploadFile = File
             raise HTTPException(503, f"video engine is not installed: {e}")
         except Exception as e:
             raise HTTPException(500, f"animation failed: {e}")
-        return FileResponse(out, media_type="video/mp4", filename="videoshare-animation.mp4")
+        return Response(content=out.read_bytes(), media_type="video/mp4", headers={"Content-Disposition": "attachment; filename=videoshare-animation.mp4"})
