@@ -1,15 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:label="VideoShare"
-        android:resizeableActivity="true"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
+
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="VideoShare experimental virtual camera injection module" />
+        <meta-data android:name="xposedminversion" android:value="101" />
+        <meta-data android:name="xposedapi" android:value="101" />
+
+        <provider
+            android:name="io.github.libxposed.service.XposedProvider"
+            android:authorities="com.videoshare.app.XposedService"
+            android:exported="true" />
+
+        <provider
+            android:name=".VideoShareProvider"
+            android:authorities="com.videoshare.app.provider"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:exported="true">
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
