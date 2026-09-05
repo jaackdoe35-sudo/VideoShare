@@ -1,0 +1,49 @@
+name: Official Chatterbox Runtime Test
+on:
+  push:
+    branches: [ai-runtime-verified]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Test official Chatterbox ZeroGPU
+        run: |
+          python3 - <<'PY'
+          import json, requests, subprocess
+          from pathlib import Path
+          base='https://resembleai-chatterbox.hf.space'
+          ref='https://storage.googleapis.com/chatterbox-demo-samples/prompts/male_old_movie.flac'
+          data=['VideoShare official Chatterbox runtime test.',{'path':ref,'url':ref,'orig_name':'male_old_movie.flac','meta':{'_type':'gradio.FileData'}},0.5,1.0,0.8,0,0.5]
+          r=requests.post(base+'/gradio_api/call/generate',json={'data':data},timeout=60); print('JOIN',r.status_code,r.text[:1000]); r.raise_for_status(); eid=r.json()['event_id']
+          final=None; event=''
+          with requests.get(base+'/gradio_api/call/generate/'+eid,stream=True,timeout=900) as s:
+            s.raise_for_status()
+            for raw in s.iter_lines(decode_unicode=True):
+              if not raw: continue
+              if raw.startswith('event:'): event=raw[6:].strip(); continue
+              if raw.startswith('data:'):
+                payload=raw[5:].strip(); print(event,payload[:500])
+                if event=='error': raise RuntimeError('Chatterbox returned error: '+payload)
+                if event=='complete': final=json.loads(payload); break
+          if final is None: raise RuntimeError('No completed Chatterbox event')
+          def find(v):
+            if isinstance(v,dict) and ('path' in v or 'url' in v): return v
+            if isinstance(v,list):
+              for x in v:
+                z=find(x)
+                if z:return z
+            if isinstance(v,dict):
+              for x in v.values():
+                z=find(x)
+                if z:return z
+          f=find(final)
+          if not f: raise RuntimeError('No audio file object; tuple output may be returned')
+          url=f.get('url') or base+'/file='+f['path'].lstrip('/')
+          q=requests.get(url,timeout=300); q.raise_for_status(); Path('/tmp/voice.wav').write_bytes(q.content)
+          subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1','/tmp/voice.wav'],check=True)
+          print('OFFICIAL CHATTERBOX TEST: PASS')
+          PY
