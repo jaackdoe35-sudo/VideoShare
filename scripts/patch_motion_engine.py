@@ -8,6 +8,14 @@ s = s.replace('GradioSpace.generateLivePortrait(MOTION_SPACE, contentResolver, i
 s = s.replace('LivePortrait works best with a clear portrait and a square driving video focused on the head.', 'Wan-Animate-2 works best with a clear character image and a short driving video with visible face/body motion.')
 s = s.replace('The free LivePortrait ZeroGPU engine is for portrait/head motion. Full-body Motion Mirror can be added later through a dedicated free Space.', 'Wan-Animate-2 runs on a public ZeroGPU Space with low-cost settings.')
 
+# The current StudioActivity already contains the final Wan-Animate-2 method.
+# Make this patch safe to rerun so the build cannot fail merely because the
+# older generateLivePortrait block is no longer present.
+if 'fun generateWanAnimate2(' in s:
+    p.write_text(s)
+    print('motion engine already uses Wan-Animate-2; no patch needed')
+    raise SystemExit(0)
+
 if 'fun generateWanAnimate(' not in s:
     pattern = r'(?s)    fun generateLivePortrait\s*\([^)]*\)\s*:\s*ByteArray\s*\{.*?\n    \}\s*\n\s*private fun upload'
     replacement = '''    fun generateWanAnimate(space: String, resolver: android.content.ContentResolver, image: Uri, motion: Uri, headers: Map<String,String>): ByteArray {
