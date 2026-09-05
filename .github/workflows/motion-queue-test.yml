@@ -1,0 +1,51 @@
+name: LivePortrait Queue Test
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Join Gradio queue and generate animation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, requests, uuid
+          base='https://klingteam-liveportrait.hf.space'
+          cfg=requests.get(base+'/config',timeout=60).json()
+          deps=cfg.get('dependencies',[])
+          dep=next((d for d in deps if d.get('api_name')=='gpu_wrapped_execute_video'),None)
+          if dep is None: raise RuntimeError('gpu_wrapped_execute_video dependency not found')
+          print('DEPENDENCY',json.dumps(dep)[:12000])
+          image='https://huggingface.co/spaces/KlingTeam/LivePortrait/resolve/main/assets/examples/source/s9.jpg?download=true'
+          video='https://huggingface.co/spaces/KlingTeam/LivePortrait/resolve/main/assets/examples/driving/d0.mp4?download=true'
+          def fd(url,name,mime):
+              return {'path':url,'url':url,'orig_name':name,'mime_type':mime,'is_stream':False,'meta':{'_type':'gradio.FileData'}}
+          data=[fd(image,'s9.jpg','image/jpeg'), {'video':fd(video,'d0.mp4','video/mp4'),'subtitles':None}, True, True, True]
+          session=uuid.uuid4().hex
+          payload={'data':data,'event_data':None,'fn_index':dep['id'],'trigger_id':None,'session_hash':session}
+          r=requests.post(base+'/queue/join',json=payload,timeout=60)
+          print('JOIN',r.status_code,r.text[:5000]); r.raise_for_status()
+          final=None
+          with requests.get(base+'/queue/data',params={'session_hash':session},stream=True,timeout=900) as s:
+              s.raise_for_status(); event=''
+              for raw in s.iter_lines(decode_unicode=True):
+                  if not raw: continue
+                  line=raw.strip(); print(line[:5000])
+                  if line.startswith('event:'): event=line[6:].strip(); continue
+                  if line.startswith('data:'):
+                      payload=line[5:].strip()
+                      if event=='error': raise RuntimeError(payload)
+                      if event in ('complete','process_completed'):
+                          final=payload; break
+          if final is None: raise RuntimeError('No completed queue event')
+          print('FINAL',final[:12000])
+          print('MOTION QUEUE TEST: PASS')
+          PY
