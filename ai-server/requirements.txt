@@ -2,5 +2,6 @@ fastapi>=0.115,<1
 uvicorn[standard]>=0.34,<1
 python-multipart>=0.0.20,<1
 chatterbox-tts>=0.1.2
+gradio-client>=2.0,<3
 soundfile>=0.13,<1
 torchaudio>=2.6,<3
