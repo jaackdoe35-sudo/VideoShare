@@ -1,0 +1,1 @@
+AI runtime verification checkpoint: Chatterbox Turbo selected as the current voice backend candidate; Wan-Animate-2 selected for motion. Build scripts are idempotent and the next push should run the full Android build and Turbo runtime test.
