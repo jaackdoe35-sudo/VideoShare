@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-APP = FastAPI(title="VideoShare AI Server", version="1.0")
+APP = FastAPI(title="VideoShare AI Server", version="1.1")
 ROOT = Path(os.getenv("VIDEOSHARE_WORKDIR", "/tmp/videoshare"))
 ROOT.mkdir(parents=True, exist_ok=True)
-MOTION_MIRROR_DIR = Path(os.getenv("MOTION_MIRROR_DIR", "/opt/motion-mirror"))
+
+CHATTERBOX_SPACE = os.getenv("CHATTERBOX_SPACE", "ResembleAI/chatterbox-turbo-demo")
+WAN_ANIMATE_SPACE = os.getenv("WAN_ANIMATE_SPACE", "hugging-apps/wan2-2-animate-2-14b")
+HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
 
 
 def _save_upload(upload: UploadFile, directory: Path, fallback_suffix: str) -> Path:
@@ -24,14 +26,8 @@ def _save_upload(upload: UploadFile, directory: Path, fallback_suffix: str) -> P
     return path
 
 
-@APP.get("/health")
-def health():
-    return {
-        "ok": True,
-        "voice": "chatterbox",
-        "video": "motion-mirror/wan-vace",
-        "gpu": _gpu_available(),
-    }
+def _headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {HF_TOKEN}"} if HF_TOKEN else {}
 
 
 def _gpu_available() -> bool:
@@ -40,6 +36,16 @@ def _gpu_available() -> bool:
         return bool(torch.cuda.is_available())
     except Exception:
         return False
+
+
+@APP.get("/health")
+def health():
+    return {
+        "ok": True,
+        "voice": f"chatterbox-turbo/{CHATTERBOX_SPACE}",
+        "video": f"wan-animate-2/{WAN_ANIMATE_SPACE}",
+        "gpu": _gpu_available(),
+    }
 
 
 @APP.post("/v1/voice/generate")
@@ -51,16 +57,34 @@ def generate_voice(reference: UploadFile = File(...), text: str = Form(...)):
     ref = _save_upload(reference, job, ".wav")
     out = job / "voice.wav"
     try:
-        import torch
-        import torchaudio as ta
-        from chatterbox.tts import ChatterboxTTS
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = ChatterboxTTS.from_pretrained(device=device)
-        wav = model.generate(text.strip(), audio_prompt_path=str(ref))
-        ta.save(str(out), wav, model.sr)
+        from gradio_client import Client, handle_file
+
+        client = Client(CHATTERBOX_SPACE, token=HF_TOKEN or None)
+        result = client.predict(
+            text.strip(),
+            handle_file(str(ref)),
+            0.8,
+            0,
+            0.0,
+            0.95,
+            1000,
+            1.2,
+            True,
+            api_name="/generate",
+        )
+        output = result[0] if isinstance(result, tuple) else result
+        if isinstance(output, dict):
+            output = output.get("path") or output.get("url")
+        if not output:
+            raise RuntimeError("Chatterbox returned no audio output")
+        output_path = Path(str(output))
+        if output_path.exists():
+            shutil.copy2(output_path, out)
+        else:
+            raise RuntimeError(f"Chatterbox returned an inaccessible output: {output}")
     except Exception as exc:
         shutil.rmtree(job, ignore_errors=True)
-        raise HTTPException(500, f"voice generation failed: {exc}") from exc
+        raise HTTPException(502, f"Chatterbox Turbo generation failed: {exc}") from exc
     return FileResponse(out, media_type="audio/wav", filename="videoshare-voice.wav")
 
 
@@ -74,40 +98,36 @@ def animate_video(
     job.mkdir()
     image_path = _save_upload(image, job, ".png")
     motion_path = _save_upload(motion, job, ".mp4")
-    backend = os.getenv("MOTION_BACKEND", "wan-1.3b-vace")
-    if mode.lower().startswith("full") or mode.lower().startswith("upper"):
-        backend = os.getenv("MOTION_BODY_BACKEND", backend)
-    elif mode.lower().startswith("automatic"):
-        backend = os.getenv("MOTION_AUTO_BACKEND", backend)
-    elif mode.lower().startswith("face"):
-        raise HTTPException(501, "Face/head mode is reserved for the LivePortrait adapter; use Automatic or Full body for Motion Mirror")
-    if not MOTION_MIRROR_DIR.exists():
-        raise HTTPException(503, "Motion Mirror is not installed on this server")
-    output_dir = job / "outputs"
-    output_dir.mkdir()
+    output = job / "animation.mp4"
     try:
-        cmd = [
-            "motion-mirror", "run", str(image_path), str(motion_path),
-            "--backend", backend,
-            "--frames", os.getenv("MOTION_FRAMES", "81"),
-            "--resolution", os.getenv("MOTION_RESOLUTION", "480x832"),
-            "--output-dir", str(output_dir),
-            "--offload-model", "--t5-cpu",
-        ]
-        if os.getenv("MOTION_FAST", "0") == "1":
-            cmd.append("--fast")
-        subprocess.run(cmd, cwd=MOTION_MIRROR_DIR, check=True, timeout=int(os.getenv("MOTION_TIMEOUT", "3600")))
-        produced = output_dir / "result.mp4"
-        if not produced.exists():
-            candidates = list(output_dir.glob("*.mp4"))
-            if not candidates:
-                raise RuntimeError("Motion Mirror completed without an MP4 result")
-            produced = candidates[0]
-        shutil.copy2(produced, job / "result.mp4")
-    except subprocess.TimeoutExpired as exc:
-        raise HTTPException(504, "animation timed out") from exc
-    except subprocess.CalledProcessError as exc:
-        raise HTTPException(500, f"animation engine exited with code {exc.returncode}") from exc
+        from gradio_client import Client, handle_file
+
+        client = Client(WAN_ANIMATE_SPACE, token=HF_TOKEN or None)
+        prompt = "a person"
+        result = client.predict(
+            handle_file(str(image_path)),
+            handle_file(str(motion_path)),
+            prompt,
+            2.0,
+            480,
+            384,
+            6,
+            1.0,
+            5.0,
+            "",
+            0,
+            api_name="/animate",
+        )
+        output_value = result[0] if isinstance(result, tuple) else result
+        if isinstance(output_value, dict):
+            output_value = output_value.get("path") or output_value.get("url")
+        if not output_value:
+            raise RuntimeError("Wan-Animate-2 returned no video output")
+        output_path = Path(str(output_value))
+        if not output_path.exists():
+            raise RuntimeError(f"Wan-Animate-2 returned an inaccessible output: {output_value}")
+        shutil.copy2(output_path, output)
     except Exception as exc:
-        raise HTTPException(500, f"animation failed: {exc}") from exc
-    return FileResponse(job / "result.mp4", media_type="video/mp4", filename="videoshare-animation.mp4")
+        shutil.rmtree(job, ignore_errors=True)
+        raise HTTPException(502, f"Wan-Animate-2 generation failed: {exc}") from exc
+    return FileResponse(output, media_type="video/mp4", filename="videoshare-animation.mp4")
