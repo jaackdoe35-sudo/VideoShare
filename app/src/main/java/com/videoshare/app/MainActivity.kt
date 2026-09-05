@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -33,7 +32,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         prefs = getSharedPreferences("videoshare", MODE_PRIVATE)
         buildUi()
         restoreLastVideo()
@@ -44,13 +42,6 @@ class MainActivity : Activity() {
         videoView = VideoView(this).apply {
             setBackgroundColor(Color.BLACK)
             setMediaController(null)
-            setOnPreparedListener { mp ->
-                mp.isLooping = true
-                mp.setVolume(0f, 0f)
-                updateStatus("Ready — tap Present to share")
-                playButton.isEnabled = true
-                shareButton.isEnabled = true
-            }
             setOnErrorListener { _, _, _ ->
                 presenting = false
                 showControls("This video cannot be played. Please choose another file.")
