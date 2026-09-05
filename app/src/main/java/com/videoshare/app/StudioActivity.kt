@@ -27,8 +27,8 @@ class StudioActivity : Activity() {
     private val voices = linkedMapOf<String, Uri>()
 
     companion object {
-        private const val VOICE_SPACE = "https://resembleai-chatterbox-flash-demo.hf.space"
-        private const val MOTION_SPACE = "https://klingteam-liveportrait.hf.space"
+        private const val VOICE_SPACE = "https://resembleai-chatterbox-turbo-demo.hf.space"
+        private const val MOTION_SPACE = "https://hugging-apps-wan2-2-animate-2-14b.hf.space"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -148,13 +148,13 @@ class StudioActivity : Activity() {
         val scroll = ScrollView(this)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0,8,0,24) }
         body.addView(TextView(this).apply {
-            text = "Free GPU motion transfer: portrait image + driving/reference video."
+            text = "Wan-Animate-2 motion transfer: character image + driving/reference video."
             textSize = 15f
         }, lp(0,0,0,10))
         body.addView(Button(this).apply { text = "Choose character image"; setOnClickListener { pickImage() } }, lp(0,0,0,8))
         body.addView(Button(this).apply { text = "Choose motion/reference video"; setOnClickListener { pickMotion() } }, lp(0,0,0,8))
         body.addView(TextView(this).apply {
-            text = "LivePortrait works best with a clear portrait and a square driving video focused on the head."
+            text = "Wan-Animate-2 uses the selected video as the driving motion. A short, clear video of a person works best."
             textSize = 13f
         }, lp(0,0,0,8))
         val permission = CheckBox(this).apply { text = "I have permission to use the source character/media" }
@@ -169,7 +169,7 @@ class StudioActivity : Activity() {
             }
         }, lp(0,0,0,8))
         body.addView(TextView(this).apply {
-            text = "The free LivePortrait ZeroGPU engine is for portrait/head motion. Full-body Motion Mirror can be added later through a dedicated free Space."
+            text = "The free Wan-Animate-2 ZeroGPU Space is configured for a short 2-second, 480×384 render to keep free GPU usage practical."
             textSize = 13f
         }, lp(0,0,0,8))
         scroll.addView(body)
@@ -226,9 +226,9 @@ class StudioActivity : Activity() {
                 val bytes = if (custom.isNotEmpty()) {
                     Multipart.post(custom + "/v1/video/animate", contentResolver,
                         listOf(Multipart.Part("image", image, "character.jpg"), Multipart.Part("motion", motion, "motion.mp4")),
-                        mapOf("mode" to "Face / head"), authHeaders()).bytes
+                        mapOf("mode" to "Wan-Animate-2"), authHeaders()).bytes
                 } else {
-                    GradioSpace.generateLivePortrait(MOTION_SPACE, contentResolver, image, motion, authHeaders())
+                    GradioSpace.generateWanAnimate2(MOTION_SPACE, contentResolver, image, motion, authHeaders())
                 }
                 saveResult(bytes, "animation-${UUID.randomUUID()}.mp4", "video/mp4")
             } catch (e: Exception) { fail(e) }
@@ -267,15 +267,35 @@ private object GradioSpace {
 
     fun generateVoice(space: String, resolver: android.content.ContentResolver, voice: Uri, text: String, headers: Map<String,String>): ByteArray {
         val ref = upload(space, resolver, voice, "voice-reference", headers)
-        val data = JSONArray().put(text).put(fileData(ref)).put(12).put(0.6).put(1.0).put(0.2).put(0.5).put(0)
+        val data = JSONArray()
+            .put(text)
+            .put(fileData(ref))
+            .put(0.8)
+            .put(0)
+            .put(0.0)
+            .put(0.95)
+            .put(1000)
+            .put(1.2)
+            .put(true)
         return downloadResult(space, call(space, "generate", data, headers), headers)
     }
 
-    fun generateLivePortrait(space: String, resolver: android.content.ContentResolver, image: Uri, motion: Uri, headers: Map<String,String>): ByteArray {
+    fun generateWanAnimate2(space: String, resolver: android.content.ContentResolver, image: Uri, motion: Uri, headers: Map<String,String>): ByteArray {
         val img = upload(space, resolver, image, "character", headers)
         val vid = upload(space, resolver, motion, "driving-video", headers)
-        val data = JSONArray().put(fileData(img)).put(fileData(vid)).put(true).put(true).put(true)
-        return downloadResult(space, call(space, "gpu_wrapped_execute_video", data, headers), headers)
+        val data = JSONArray()
+            .put(fileData(img))
+            .put(fileData(vid))
+            .put("a person")
+            .put(2.0)
+            .put(480)
+            .put(384)
+            .put(6)
+            .put(1.0)
+            .put(5.0)
+            .put("")
+            .put(0)
+        return downloadResult(space, call(space, "animate", data, headers), headers)
     }
 
     private fun upload(space: String, resolver: android.content.ContentResolver, uri: Uri, label: String, headers: Map<String,String>): UploadResult {
