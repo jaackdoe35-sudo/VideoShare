@@ -4,11 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -21,16 +21,19 @@ class MainActivity : Activity() {
     private lateinit var videoView: VideoView
     private lateinit var controls: LinearLayout
     private lateinit var status: TextView
-    private lateinit var prepareButton: Button
+    private lateinit var playButton: Button
+    private lateinit var shareButton: Button
     private lateinit var prefs: SharedPreferences
     private var selectedUri: Uri? = null
-    private var prepared = false
+    private var presenting = false
+    private var pausedByLifecycle = false
     private val pickVideo = 1001
     private val prefUri = "selected_video_uri"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         prefs = getSharedPreferences("videoshare", MODE_PRIVATE)
         buildUi()
         restoreLastVideo()
@@ -41,14 +44,16 @@ class MainActivity : Activity() {
         videoView = VideoView(this).apply {
             setBackgroundColor(Color.BLACK)
             setMediaController(null)
-            setOnPreparedListener { player ->
-                player.isLooping = true
-                player.setAudioStreamType(AudioManager.STREAM_MUSIC)
-                status.text = "READY — share VideoShare in WhatsApp"
+            setOnPreparedListener { mp ->
+                mp.isLooping = true
+                mp.setVolume(0f, 0f)
+                updateStatus("Ready — tap Present to share")
+                playButton.isEnabled = true
+                shareButton.isEnabled = true
             }
             setOnErrorListener { _, _, _ ->
-                prepared = false
-                showControls("This video could not be played. Choose another video.")
+                presenting = false
+                showControls("This video cannot be played. Please choose another file.")
                 true
             }
         }
@@ -57,43 +62,58 @@ class MainActivity : Activity() {
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(48, 32, 48, 32)
-            setBackgroundColor(0xCC000000.toInt())
+            setPadding(44, 36, 44, 36)
+            setBackgroundColor(0xDD000000.toInt())
         }
-        status = TextView(this).apply {
-            text = "Select a video"
+        val title = TextView(this).apply {
+            text = "VideoShare"
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = 28f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
+        }
+        controls.addView(title, LinearLayout.LayoutParams(-1, -2))
+
+        status = TextView(this).apply {
+            text = "Choose a video"
+            setTextColor(0xFFE5E5E5.toInt())
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 24)
         }
         controls.addView(status, LinearLayout.LayoutParams(-1, -2))
 
         val selectButton = Button(this).apply {
-            text = "SELECT VIDEO"
+            text = "CHOOSE VIDEO"
             setOnClickListener { chooseVideo() }
         }
         controls.addView(selectButton, LinearLayout.LayoutParams(-1, -2))
 
-        prepareButton = Button(this).apply {
-            text = "PREPARE FOR WHATSAPP"
+        playButton = Button(this).apply {
+            text = "PRESENT VIDEO"
             isEnabled = false
-            setOnClickListener { prepare() }
+            setOnClickListener { startPresentation() }
         }
-        controls.addView(prepareButton, LinearLayout.LayoutParams(-1, -2))
+        controls.addView(playButton, LinearLayout.LayoutParams(-1, -2))
+
+        shareButton = Button(this).apply {
+            text = "SHARE SCREEN"
+            isEnabled = false
+            setOnClickListener { startPresentation() }
+        }
+        controls.addView(shareButton, LinearLayout.LayoutParams(-1, -2))
 
         val hint = TextView(this).apply {
-            text = "Then use WhatsApp: Video call → Share screen → Share an app → VideoShare."
-            setTextColor(0xFFE0E0E0.toInt())
+            text = "In your call, choose screen sharing and select VideoShare. The shared window contains only the video."
+            setTextColor(0xFFBDBDBD.toInt())
             textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 0)
+            setPadding(0, 20, 0, 0)
         }
         controls.addView(hint, LinearLayout.LayoutParams(-1, -2))
         root.addView(controls, FrameLayout.LayoutParams(-1, -2).apply {
             gravity = Gravity.CENTER
-            leftMargin = 32
-            rightMargin = 32
+            leftMargin = 28
+            rightMargin = 28
         })
         setContentView(root)
         setImmersive()
@@ -105,8 +125,8 @@ class MainActivity : Activity() {
         try {
             contentResolver.openAssetFileDescriptor(uri, "r")?.use { }
             selectedUri = uri
-            prepareButton.isEnabled = true
-            status.text = "Last video ready"
+            loadVideo(uri)
+            updateStatus("Last video loaded")
         } catch (_: Exception) {
             prefs.edit().remove(prefUri).apply()
         }
@@ -132,32 +152,57 @@ class MainActivity : Activity() {
         } catch (_: SecurityException) { }
         selectedUri = uri
         prefs.edit().putString(prefUri, uri.toString()).apply()
-        prepared = false
-        prepareButton.isEnabled = true
-        status.text = "Video selected"
+        presenting = false
+        loadVideo(uri)
+        showControls("Video selected")
     }
 
-    private fun prepare() {
-        val uri = selectedUri ?: return
+    private fun loadVideo(uri: Uri) {
         videoView.stopPlayback()
         videoView.setVideoURI(uri)
-        videoView.setOnCompletionListener { videoView.start() }
+        videoView.setOnPreparedListener { mp ->
+            mp.isLooping = true
+            mp.setVolume(0f, 0f)
+            playButton.isEnabled = true
+            shareButton.isEnabled = true
+            updateStatus("Ready — tap Present to share")
+        }
         videoView.start()
-        prepared = true
+    }
+
+    private fun startPresentation() {
+        if (selectedUri == null) return
+        presenting = true
         controls.visibility = View.GONE
         setImmersive()
+        if (!videoView.isPlaying) videoView.start()
     }
 
     private fun showControls(message: String) {
         controls.visibility = View.VISIBLE
-        status.text = message
+        updateStatus(message)
         setImmersive()
+    }
+
+    private fun updateStatus(message: String) {
+        if (::status.isInitialized) status.text = message
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (presenting && videoView.isPlaying) {
+            videoView.pause()
+            pausedByLifecycle = true
+        }
     }
 
     override fun onResume() {
         super.onResume()
         setImmersive()
-        if (prepared && selectedUri != null && !videoView.isPlaying) videoView.start()
+        if (presenting && pausedByLifecycle) {
+            videoView.start()
+            pausedByLifecycle = false
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -166,6 +211,7 @@ class MainActivity : Activity() {
     }
 
     private fun setImmersive() {
+        @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                 View.SYSTEM_UI_FLAG_FULLSCREEN or
