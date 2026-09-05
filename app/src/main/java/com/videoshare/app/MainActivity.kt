@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        scroll.addView(panel, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(panel, android.view.ViewGroup.LayoutParams(-1, -2))
 
         panel.addView(TextView(this).apply {
             text = "VideoShare"
