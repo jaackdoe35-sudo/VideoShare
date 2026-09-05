@@ -9,17 +9,13 @@ s = s.replace('val text = EditText(this).apply { hint = "Text to speak"; minLine
 s = s.replace('body.addView(text, lp(0,0,0,8))', 'body.addView(script, lp(0,0,0,8))')
 s = s.replace('text.text', 'script.text')
 
-# Make uploads preserve the selected file name and MIME type.
-old = '''val boundary = "----VideoShareUpload${UUID.randomUUID()}"\n        val c = URL(space.trimEnd('/') + "/gradio_api/upload").openConnection() as HttpURLConnection'''
-new = '''val boundary = "----VideoShareUpload${UUID.randomUUID()}"\n        val uploadName = queryName(resolver, uri)\n        val uploadMime = resolver.getType(uri) ?: guessMime(uploadName)\n        val c = URL(space.trimEnd('/') + "/gradio_api/upload").openConnection() as HttpURLConnection'''
-s = s.replace(old, new)
-s = s.replace('filename=\\\"$label\\\"', 'filename=\\\"${escapeName(uploadName)}\\\"')
-s = s.replace('line("Content-Type: application/octet-stream")', 'line("Content-Type: $uploadMime")')
-s = s.replace('first.optString("orig_name", label)', 'first.optString("orig_name").ifEmpty { uploadName }')
-s = s.replace('return UploadResult(first.toString(), null, label)', 'return UploadResult(first.toString(), null, uploadName)')
+# Keep selected-file metadata, but avoid depending on helper methods that may not
+# exist in older StudioActivity revisions.
+s = s.replace('val uploadName = queryName(resolver, uri)', 'val uploadName = uri.lastPathSegment ?: label')
+s = s.replace('val uploadMime = resolver.getType(uri) ?: guessMime(uploadName)', 'val uploadMime = resolver.getType(uri) ?: "application/octet-stream"')
+s = s.replace('${escapeName(uploadName)}', '$uploadName')
 
-# Replace the simplistic result decoder with a recursive Gradio decoder that handles
-# file objects as well as Chatterbox's [sample_rate, samples] audio tuple.
+# Replace the result decoder with a recursive file decoder plus Chatterbox audio tuple support.
 start = s.find('    private fun downloadResult(')
 if start >= 0:
     end = s.find('    private fun upload(', start)
@@ -32,13 +28,8 @@ if start >= 0:
 
     private fun findAudioTuple(value: Any?): Pair<Int, JSONArray>? {
         if (value is JSONArray) {
-            if (value.length() >= 2 && value.opt(0) is Number && value.opt(1) is JSONArray) {
-                return value.optInt(0) to (value.optJSONArray(1) ?: return null)
-            }
-            for (i in 0 until value.length()) {
-                val found = findAudioTuple(value.opt(i))
-                if (found != null) return found
-            }
+            if (value.length() >= 2 && value.opt(0) is Number && value.opt(1) is JSONArray) return value.optInt(0) to value.getJSONArray(1)
+            for (i in 0 until value.length()) findAudioTuple(value.opt(i))?.let { return it }
         }
         return null
     }
@@ -47,15 +38,9 @@ if start >= 0:
         if (value is JSONObject) {
             if (value.has("path") || value.has("url")) return value
             val keys = value.keys()
-            while (keys.hasNext()) {
-                val found = findFile(value.opt(keys.next()))
-                if (found != null) return found
-            }
+            while (keys.hasNext()) findFile(value.opt(keys.next()))?.let { return it }
         } else if (value is JSONArray) {
-            for (i in 0 until value.length()) {
-                val found = findFile(value.opt(i))
-                if (found != null) return found
-            }
+            for (i in 0 until value.length()) findFile(value.opt(i))?.let { return it }
         }
         return null
     }
@@ -67,8 +52,7 @@ if start >= 0:
             if (path.startsWith("http")) path else space.trimEnd('/') + "/file=" + path.trimStart('/')
         }
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 30000
-        c.readTimeout = 300000
+        c.connectTimeout = 30000; c.readTimeout = 300000
         headers.forEach { (k,v) -> c.setRequestProperty(k,v) }
         if (c.responseCode !in 200..299) error("Result download HTTP ${c.responseCode}")
         return c.inputStream.use { it.readBytes() }
@@ -78,49 +62,23 @@ if start >= 0:
         val rate = if (sampleRate > 0) sampleRate else 24000
         val pcm = ByteArray(samples.length() * 2)
         val buffer = java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until samples.length()) {
-            val sample = samples.optDouble(i, 0.0).coerceIn(-1.0, 1.0)
-            buffer.putShort((sample * 32767.0).toInt().toShort())
-        }
+        for (i in 0 until samples.length()) buffer.putShort((samples.optDouble(i, 0.0).coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort())
         val out = java.io.ByteArrayOutputStream(44 + pcm.size)
         fun leInt(v: Int) { out.write(byteArrayOf((v and 255).toByte(), ((v shr 8) and 255).toByte(), ((v shr 16) and 255).toByte(), ((v shr 24) and 255).toByte())) }
         fun leShort(v: Int) { out.write(byteArrayOf((v and 255).toByte(), ((v shr 8) and 255).toByte())) }
-        out.write("RIFF".toByteArray()); leInt(36 + pcm.size); out.write("WAVE".toByteArray())
-        out.write("fmt ".toByteArray()); leInt(16); leShort(1); leShort(1); leInt(rate); leInt(rate * 2); leShort(2); leShort(16)
-        out.write("data".toByteArray()); leInt(pcm.size); out.write(pcm)
+        out.write("RIFF".toByteArray()); leInt(36 + pcm.size); out.write("WAVE".toByteArray()); out.write("fmt ".toByteArray()); leInt(16); leShort(1); leShort(1); leInt(rate); leInt(rate * 2); leShort(2); leShort(16); out.write("data".toByteArray()); leInt(pcm.size); out.write(pcm)
         return out.toByteArray()
     }
-
-    private fun queryName(resolver: android.content.ContentResolver, uri: Uri): String {
-        var name = uri.lastPathSegment ?: "selected-file"
-        val cursor = try { resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null) } catch (_: Exception) { null }
-        cursor?.use { if (it.moveToFirst()) name = it.getString(0) }
-        return name.ifBlank { "selected-file" }
-    }
-
-    private fun guessMime(name: String): String = when {
-        name.lowercase().endsWith(".mp4") -> "video/mp4"
-        name.lowercase().endsWith(".mov") -> "video/quicktime"
-        name.lowercase().endsWith(".webm") -> "video/webm"
-        name.lowercase().endsWith(".png") -> "image/png"
-        name.lowercase().endsWith(".jpg") || name.lowercase().endsWith(".jpeg") -> "image/jpeg"
-        name.lowercase().endsWith(".flac") -> "audio/flac"
-        name.lowercase().endsWith(".mp3") -> "audio/mpeg"
-        name.lowercase().endsWith(".m4a") -> "audio/mp4"
-        else -> "application/octet-stream"
-    }
-
-    private fun escapeName(name: String): String = name.replace("\\\"", "_").replace("\\r", "_").replace("\\n", "_")
 
 '''
         s = s[:start] + decoder + s[end:]
 
-# Make the SSE reader robust: only accept a completed event and surface errors.
-old_poll = re.compile(r'    private fun call\(space: String, apiName: String, data: JSONArray, headers: Map<String,String>\): JSONArray \{.*?\n    \}', re.S)
-m = old_poll.search(s)
-if m:
-    # Keep the queue POST but replace the method body with a stable implementation.
-    call = '''    private fun call(space: String, apiName: String, data: JSONArray, headers: Map<String,String>): JSONArray {
+# Replace call() with a stable queue POST + SSE poll implementation.
+start = s.find('    private fun call(')
+if start >= 0:
+    end = s.find('    private fun downloadResult(', start)
+    if end > start:
+        call = r'''    private fun call(space: String, apiName: String, data: JSONArray, headers: Map<String,String>): JSONArray {
         val c = URL(space.trimEnd('/') + "/gradio_api/call/" + apiName).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 30000; c.readTimeout = 90000
         c.setRequestProperty("Content-Type", "application/json")
@@ -131,8 +89,30 @@ if m:
         if (code !in 200..299) error("Queue HTTP $code: ${String(body).take(500)}")
         val eventId = JSONObject(String(body, Charsets.UTF_8)).optString("event_id").takeIf { it.isNotBlank() } ?: error("No event id returned")
         return poll(space, apiName, eventId, headers)
-    }'''
-    s = s[:m.start()] + call + s[m.end():]
+    }
+
+    private fun poll(space: String, apiName: String, eventId: String, headers: Map<String,String>): JSONArray {
+        val c = URL(space.trimEnd('/') + "/gradio_api/call/" + apiName + "/" + eventId).openConnection() as HttpURLConnection
+        c.requestMethod = "GET"; c.connectTimeout = 30000; c.readTimeout = 900000
+        headers.forEach { (k,v) -> c.setRequestProperty(k,v) }
+        var event = ""; var complete: String? = null
+        c.inputStream.bufferedReader().useLines { lines ->
+            lines.forEach { line ->
+                when {
+                    line.startsWith("event:") -> event = line.substringAfter(':').trim()
+                    line.startsWith("data:") -> {
+                        val dataLine = line.substringAfter(':').trim()
+                        if (event == "error") error("AI generation error: ${dataLine.take(700)}")
+                        if (event == "complete" && dataLine.startsWith("[")) complete = dataLine
+                    }
+                }
+            }
+        }
+        return JSONArray(complete ?: error("AI server closed without a completed result"))
+    }
+
+'''
+        s = s[:start] + call + s[end:]
 
 p.write_text(s)
 print('prepared', p)
