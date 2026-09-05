@@ -300,15 +300,18 @@ class MainActivity : Activity() {
             }.forEach { raw ->
                 val button = Button(this).apply {
                     text = Uri.parse(raw).lastPathSegment.orEmpty()
-                    setOnClickListener { setPlaylist(listOf(raw)); (outer.parent as? android.view.ViewGroup)?.let { parent -> parent.removeView(outer) } }
+                    setOnClickListener { setPlaylist(listOf(raw)) }
                 }
                 list.addView(button)
             }
         }
         search.addTextChangedListener(SimpleTextWatcher { refresh(it) })
         refresh("")
-        val dialog = android.app.AlertDialog.Builder(this).setTitle("Video Library").setView(outer).setNegativeButton("Close", null).create()
-        dialog.show()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Video Library")
+            .setView(outer)
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     override fun onPause() {
