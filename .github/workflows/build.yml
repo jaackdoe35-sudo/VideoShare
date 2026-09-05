@@ -43,6 +43,7 @@ jobs:
           p.write_text(s)
           PY
           python3 scripts/prepare_studio.py
+          python3 scripts/patch_voice_engine.py
 
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug
