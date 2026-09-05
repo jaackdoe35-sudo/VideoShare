@@ -1,0 +1,17 @@
+name: VideoShare Actions Diagnostic
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Diagnostic
+        run: |
+          echo "GitHub Actions job started successfully."
+          echo "Runner: $RUNNER_OS"
+          echo "Commit: $GITHUB_SHA"
