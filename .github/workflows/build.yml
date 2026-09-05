@@ -47,10 +47,8 @@ jobs:
           p = Path('app/src/main/java/com/videoshare/app/StudioActivity.kt')
           s = p.read_text()
           s = s.replace('val text = EditText(this).apply { hint = "Text to speak"; minLines = 4; gravity = Gravity.TOP }', 'val script = EditText(this).apply { hint = "Text to speak"; minLines = 4; gravity = Gravity.TOP }')
-          s = s.replace('body.addView(text, lp(0,0,0,8))\n        val permission', 'body.addView(script, lp(0,0,0,8))\n        val permission')
-          s = s.replace('uri == null || text.text.isBlank()', 'uri == null || script.text.isBlank()')
-          s = s.replace('generateVoice(uri, text.text.toString())', 'generateVoice(uri, script.text.toString())')
-          s = s.replace('voices.isEmpty() || text.text.isBlank()', 'voices.isEmpty() || script.text.isBlank()')
+          s = s.replace('body.addView(text, lp(0,0,0,8))', 'body.addView(script, lp(0,0,0,8))')
+          s = s.replace('text.text', 'script.text')
           p.write_text(s)
           PY
 
