@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - ai-runtime-verified
   pull_request:
     branches:
       - main
@@ -44,6 +45,7 @@ jobs:
           PY
           python3 scripts/prepare_studio.py
           python3 scripts/patch_voice_engine.py
+          python3 scripts/check_studio.py
 
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug
