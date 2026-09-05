@@ -1,8 +1,8 @@
-name: Build VideoShare APK
+name: Build VideoShare 2.0 APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, screen-share-v2 ]
   workflow_dispatch:
 
 jobs:
@@ -24,11 +24,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Check project
+        run: gradle --no-daemon clean
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify APK exists
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify APK with Android build tools
+        run: apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: VideoShare-v1.2-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: VideoShare-v2-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
