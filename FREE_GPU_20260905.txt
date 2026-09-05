@@ -1,0 +1,1 @@
+Enable free Hugging Face ZeroGPU Studio integration for voice cloning and portrait motion generation. Source commit: 147f533d9b5b22e348b766f43474686dcda35263.
