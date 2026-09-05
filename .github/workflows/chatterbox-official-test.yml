@@ -16,8 +16,13 @@ jobs:
           import json, requests, subprocess
           from pathlib import Path
           base='https://resembleai-chatterbox.hf.space'
-          ref='https://storage.googleapis.com/chatterbox-demo-samples/prompts/male_old_movie.flac'
-          data=['VideoShare official Chatterbox runtime test.',{'path':ref,'url':ref,'orig_name':'male_old_movie.flac','meta':{'_type':'gradio.FileData'}},0.5,1.0,0.8,0,0.5]
+          sample='https://storage.googleapis.com/chatterbox-demo-samples/prompts/male_old_movie.flac'
+          ref=Path('/tmp/ref.flac'); ref.write_bytes(requests.get(sample,timeout=120).content)
+          with ref.open('rb') as fh:
+              up=requests.post(base+'/gradio_api/upload',files={'files':('male_old_movie.flac',fh,'audio/flac')},timeout=180)
+          print('UPLOAD',up.status_code,up.text[:1000]); up.raise_for_status(); obj=up.json()[0]
+          fd={'path':obj['path'],'url':obj.get('url'),'orig_name':obj.get('orig_name','male_old_movie.flac'),'meta':{'_type':'gradio.FileData'}}
+          data=['VideoShare official Chatterbox runtime test.',fd,0.5,1.0,0.8,0,0.5]
           r=requests.post(base+'/gradio_api/call/generate',json={'data':data},timeout=60); print('JOIN',r.status_code,r.text[:1000]); r.raise_for_status(); eid=r.json()['event_id']
           final=None; event=''
           with requests.get(base+'/gradio_api/call/generate/'+eid,stream=True,timeout=900) as s:
