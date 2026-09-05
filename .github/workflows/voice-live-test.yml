@@ -1,0 +1,55 @@
+name: Chatterbox Voice Runtime Test
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Clone a reference voice and generate speech
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, requests, uuid, subprocess
+          base='https://resembleai-chatterbox-multilingual-tts.hf.space'
+          ref='https://storage.googleapis.com/chatterbox-demo-samples/prompts/male_old_movie.flac'
+          data=["This is a real VideoShare voice cloning runtime test.","en",{"path":ref,"url":ref,"orig_name":"male_old_movie.flac","mime_type":"audio/flac","is_stream":False,"meta":{"_type":"gradio.FileData"}}]
+          r=requests.post(base+'/gradio_api/call/generate_tts_audio',json={'data':data},timeout=60)
+          print('JOIN',r.status_code,r.text[:3000]); r.raise_for_status()
+          event=r.json()['event_id']; final=None; current=''
+          with requests.get(base+'/gradio_api/call/generate_tts_audio/'+event,stream=True,timeout=900) as s:
+              s.raise_for_status()
+              for raw in s.iter_lines(decode_unicode=True):
+                  if not raw: continue
+                  line=raw.strip(); print(line[:5000])
+                  if line.startswith('event:'): current=line[6:].strip(); continue
+                  if line.startswith('data:'):
+                      payload=line[5:].strip()
+                      if current=='error': raise RuntimeError(payload)
+                      if current=='complete': final=json.loads(payload); break
+          if final is None: raise RuntimeError('No completed voice event')
+          print('FINAL',json.dumps(final)[:12000])
+          def find(v):
+              if isinstance(v,dict) and ('path' in v or 'url' in v): return v
+              if isinstance(v,list):
+                  for x in v:
+                      z=find(x)
+                      if z:return z
+              if isinstance(v,dict):
+                  for x in v.values():
+                      z=find(x)
+                      if z:return z
+          f=find(final)
+          if not f: raise RuntimeError('No audio file in result')
+          url=f.get('url') or (base+'/file='+f['path'].lstrip('/'))
+          out='/tmp/voice.wav'; q=requests.get(url,timeout=300); q.raise_for_status(); open(out,'wb').write(q.content)
+          subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1',out],check=True)
+          print('VOICE RUNTIME TEST: PASS')
+          PY
