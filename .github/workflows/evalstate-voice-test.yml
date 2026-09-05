@@ -15,7 +15,7 @@ jobs:
           python3 - <<'PY'
           from gradio_client import Client, handle_file
           import requests, pathlib
-          ref=pathlib.Path('/tmp/ref.flac'); ref.write_bytes(requests.get('https://storage.googleapis.com/chatterbox-demo-samples/prompts/male_old_movie.flac',timeout=120).content)
+          ref=pathlib.Path('/tmp/ref.wav'); ref.write_bytes(requests.get('https://storage.googleapis.com/chatterbox-demo-samples/prompts/wav7604828.wav',timeout=120).content)
           c=Client('evalstate/Chatterbox')
           print(c.view_api())
           result=c.predict('VideoShare voice clone runtime test.',handle_file(str(ref)),0.5,0.8,0,0.5,api_name='/generate_tts_audio_mcpui')
