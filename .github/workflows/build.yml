@@ -2,8 +2,6 @@ name: Build VideoShare 2.0 APK
 
 on:
   push:
-    branches: [ screen-share-v2 ]
-  pull_request:
     branches: [ main ]
   workflow_dispatch:
 
