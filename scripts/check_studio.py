@@ -8,9 +8,10 @@ required=(
     'private fun downloadResult(',
     'private fun findAudioTuple(',
     'private fun wavFromSamples(',
-    'generate_tts_audio',
-    'hugging-apps-wan2-2-animate-2-14b.hf.space',
+    'resembleai-chatterbox.hf.space',
     'generateWanAnimate(',
+    'hugging-apps-wan2-2-animate-2-14b.hf.space',
+    'call(space, "generate"',
     'call(space, "animate"',
 )
 for x in required:
