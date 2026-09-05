@@ -34,7 +34,7 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Normalize Kotlin source for Android compiler
+      - name: Normalize and harden Kotlin source
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -43,14 +43,8 @@ jobs:
           s = s.replace('root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(playerView)')
           s = s.replace('root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(controls)')
           p.write_text(s)
-
-          p = Path('app/src/main/java/com/videoshare/app/StudioActivity.kt')
-          s = p.read_text()
-          s = s.replace('val text = EditText(this).apply { hint = "Text to speak"; minLines = 4; gravity = Gravity.TOP }', 'val script = EditText(this).apply { hint = "Text to speak"; minLines = 4; gravity = Gravity.TOP }')
-          s = s.replace('body.addView(text, lp(0,0,0,8))', 'body.addView(script, lp(0,0,0,8))')
-          s = s.replace('text.text', 'script.text')
-          p.write_text(s)
           PY
+          python3 scripts/prepare_studio.py
 
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug
