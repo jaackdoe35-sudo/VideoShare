@@ -1,0 +1,4 @@
+Free GPU Studio build target: Hugging Face ZeroGPU
+Voice: ResembleAI Chatterbox-Flash demo
+Motion: KlingTeam LivePortrait Space
+Android: phone-only client, no root/LSPatch/Xposed required
