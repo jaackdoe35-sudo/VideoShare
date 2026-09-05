@@ -5,8 +5,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -37,16 +35,15 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     private lateinit var player: ExoPlayer
 
-    private val handler = Handler(Looper.getMainLooper())
     private val playlist = mutableListOf<Uri>()
     private val library = linkedSetOf<String>()
     private val favorites = linkedSetOf<String>()
     private var presenting = false
     private var presentationLock = false
-    private var pausedByLifecycle = false
     private var muted = true
     private var shuffle = false
     private var batteryMode = false
+    private var normalScreenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     private val pickVideo = 1001
     private val pickPlaylist = 1002
 
@@ -81,10 +78,13 @@ class MainActivity : Activity() {
                         if (!presenting) updateStatus("Ready")
                     }
                 }
+
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     presenting = false
                     controls.visibility = View.VISIBLE
+                    restoreBrightness()
                     updateStatus("Playback error — choose another video")
+                    Toast.makeText(this@MainActivity, "This video could not be played", Toast.LENGTH_SHORT).show()
                 }
             })
         }
@@ -113,12 +113,14 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         scroll.addView(panel, ScrollView.LayoutParams(-1, -2))
+
         panel.addView(TextView(this).apply {
             text = "VideoShare"
             setTextColor(android.graphics.Color.WHITE)
             textSize = 30f
             gravity = Gravity.CENTER
         }, marginParams(0, 0, 0, 12))
+
         status = TextView(this).apply {
             text = "Choose a video"
             setTextColor(0xFFE5E5E5.toInt())
@@ -129,30 +131,55 @@ class MainActivity : Activity() {
         panel.addView(button("CHOOSE VIDEO") { chooseVideo() }, marginParams(0, 0, 0, 8))
         panel.addView(button("CHOOSE PLAYLIST") { choosePlaylist() }, marginParams(0, 0, 0, 8))
         panel.addView(button("VIDEO LIBRARY") { showLibraryDialog() }, marginParams(0, 0, 0, 8))
+
         presentButton = button("PRESENT VIDEO") { startPresentation() }
         presentButton.isEnabled = false
         panel.addView(presentButton, marginParams(0, 0, 0, 8))
         panel.addView(button("FIT — SHOW FULL VIDEO") { setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT) }, marginParams(0, 0, 0, 6))
         panel.addView(button("FILL — CROP EDGES") { setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) }, marginParams(0, 0, 0, 6))
         panel.addView(button("STRETCH — FILL WITHOUT CROP") { setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL) }, marginParams(0, 0, 0, 8))
+
         repeatButton = button("REPEAT: ALL") { cycleRepeatMode() }
-        shuffleButton = button("SHUFFLE: OFF") { shuffle = !shuffle; player.shuffleModeEnabled = shuffle; saveSettings(); updateModeButtons() }
-        audioButton = button("AUDIO: MUTED") { muted = !muted; player.volume = if (muted) 0f else 1f; saveSettings(); updateModeButtons() }
-        batteryButton = button("BATTERY MODE: OFF") { batteryMode = !batteryMode; saveSettings(); updateModeButtons(); updateStatus(if (batteryMode) "Battery-conscious mode enabled" else "Normal playback") }
-        lockButton = button("PRESENTATION LOCK: OFF") { presentationLock = !presentationLock; updateModeButtons() }
+        shuffleButton = button("SHUFFLE: OFF") {
+            shuffle = !shuffle
+            player.shuffleModeEnabled = shuffle
+            saveSettings()
+            updateModeButtons()
+        }
+        audioButton = button("AUDIO: MUTED") {
+            muted = !muted
+            player.volume = if (muted) 0f else 1f
+            saveSettings()
+            updateModeButtons()
+        }
+        batteryButton = button("BATTERY MODE: OFF") {
+            batteryMode = !batteryMode
+            saveSettings()
+            if (presenting) applyBrightnessMode() else updateModeButtons()
+            updateStatus(if (batteryMode) "Battery-conscious mode enabled" else "Normal playback")
+        }
+        lockButton = button("PRESENTATION LOCK: OFF") {
+            presentationLock = !presentationLock
+            updateModeButtons()
+        }
         panel.addView(repeatButton, marginParams(0, 0, 0, 6))
         panel.addView(shuffleButton, marginParams(0, 0, 0, 6))
         panel.addView(audioButton, marginParams(0, 0, 0, 6))
         panel.addView(batteryButton, marginParams(0, 0, 0, 6))
         panel.addView(lockButton, marginParams(0, 0, 0, 10))
         panel.addView(TextView(this).apply {
-            text = "Presentation mode has no player controls or touch actions. In your call app, choose screen sharing and select the VideoShare window."
+            text = "Presentation mode has no player controls or touch actions. In your call app, choose screen sharing and select the VideoShare window. Android may still show its own screen-sharing indicator."
             setTextColor(0xFFBDBDBD.toInt())
             textSize = 13f
             gravity = Gravity.CENTER
         })
+
         controls.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        root.addView(controls, FrameLayout.LayoutParams(-1, -2).apply { gravity = Gravity.CENTER; leftMargin = 24; rightMargin = 24 })
+        root.addView(controls, FrameLayout.LayoutParams(-1, -2).apply {
+            gravity = Gravity.CENTER
+            leftMargin = 24
+            rightMargin = 24
+        })
         setContentView(root)
         setImmersive()
         updateModeButtons()
@@ -164,7 +191,9 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }
 
-    private fun marginParams(l: Int, t: Int, r: Int, b: Int) = LinearLayout.LayoutParams(-1, -2).apply { setMargins(l, t, r, b) }
+    private fun marginParams(l: Int, t: Int, r: Int, b: Int) = LinearLayout.LayoutParams(-1, -2).apply {
+        setMargins(l, t, r, b)
+    }
 
     private fun chooseVideo() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -193,7 +222,9 @@ class MainActivity : Activity() {
         if (requestCode == pickVideo) {
             data.data?.let { uris += it }
         } else if (requestCode == pickPlaylist) {
-            data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris += clip.getItemAt(i).uri }
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) uris += clip.getItemAt(i).uri
+            }
             if (uris.isEmpty()) data.data?.let { uris += it }
         }
         if (uris.isNotEmpty()) acceptVideos(uris)
@@ -212,16 +243,24 @@ class MainActivity : Activity() {
         saveSettings()
         preparePlaylist()
         presenting = false
+        presentationLock = false
         controls.visibility = View.VISIBLE
+        restoreBrightness()
         updateStatus("${valid.size} video${if (valid.size == 1) "" else "s"} selected")
         setImmersive()
     }
 
     private fun hasReadAccess(uri: Uri): Boolean = try {
         contentResolver.openAssetFileDescriptor(uri, "r")?.use { }
-        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) { }
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // Some document providers do not offer persistable permissions; the current grant is enough.
+        }
         true
-    } catch (_: Exception) { false }
+    } catch (_: Exception) {
+        false
+    }
 
     private fun preparePlaylist() {
         if (playlist.isEmpty()) return
@@ -253,6 +292,7 @@ class MainActivity : Activity() {
         playerView.useController = false
         player.playWhenReady = true
         player.play()
+        applyBrightnessMode()
         setImmersive()
     }
 
@@ -268,12 +308,17 @@ class MainActivity : Activity() {
             Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF
             else -> Player.REPEAT_MODE_ALL
         }
+        saveSettings()
         updateModeButtons()
     }
 
     private fun updateModeButtons() {
         if (!::player.isInitialized) return
-        repeatButton.text = "REPEAT: ${when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "ONE"; Player.REPEAT_MODE_OFF -> "OFF"; else -> "ALL" }}"
+        repeatButton.text = "REPEAT: ${when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "ONE"
+            Player.REPEAT_MODE_OFF -> "OFF"
+            else -> "ALL"
+        }}"
         shuffleButton.text = "SHUFFLE: ${if (shuffle) "ON" else "OFF"}"
         audioButton.text = "AUDIO: ${if (muted) "MUTED" else "ON"}"
         batteryButton.text = "BATTERY MODE: ${if (batteryMode) "ON" else "OFF"}"
@@ -282,19 +327,37 @@ class MainActivity : Activity() {
 
     private fun showLibraryDialog() {
         val entries = library.toList()
-        if (entries.isEmpty()) { Toast.makeText(this, "Your library is empty", Toast.LENGTH_SHORT).show(); return }
-        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
-        val search = EditText(this).apply { hint = "Search videos"; singleLine = true }
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "Your library is empty", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 4)
+        }
+        val search = EditText(this).apply {
+            hint = "Search videos"
+            singleLine = true
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         outer.addView(search)
         outer.addView(list)
+
         fun refresh(query: String) {
             list.removeAllViews()
-            entries.filter { Uri.parse(it).lastPathSegment.orEmpty().contains(query, true) }.forEach { raw ->
+            entries.filter {
+                Uri.parse(it).lastPathSegment.orEmpty().contains(query, true)
+            }.forEach { raw ->
                 val uri = Uri.parse(raw)
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
                 row.addView(button(uri.lastPathSegment ?: "Video") {
-                    playlist.clear(); playlist.add(uri); preparePlaylist(); updateStatus("Library video loaded")
+                    playlist.clear()
+                    playlist.add(uri)
+                    preparePlaylist()
+                    updateStatus("Library video loaded")
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(button(if (favorites.contains(raw)) "★" else "☆") {
                     if (!favorites.add(raw)) favorites.remove(raw)
@@ -304,27 +367,65 @@ class MainActivity : Activity() {
                 list.addView(row)
             }
         }
+
         search.addTextChangedListener(SimpleTextWatcher { refresh(it) })
         refresh("")
-        android.app.AlertDialog.Builder(this).setTitle("Video Library").setView(outer).setNegativeButton("CLOSE", null).show()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Video Library")
+            .setView(outer)
+            .setNegativeButton("CLOSE", null)
+            .show()
     }
 
     private fun saveSettings() {
-        prefs.edit().putBoolean("muted", muted).putBoolean("shuffle", shuffle).putBoolean("battery_mode", batteryMode)
-            .putStringSet("library", library).putStringSet("favorites", favorites).apply()
+        prefs.edit()
+            .putBoolean("muted", muted)
+            .putBoolean("shuffle", shuffle)
+            .putBoolean("battery_mode", batteryMode)
+            .putStringSet("library", library)
+            .putStringSet("favorites", favorites)
+            .apply()
     }
 
-    private fun updateStatus(message: String) { if (::status.isInitialized) status.text = message }
+    private fun updateStatus(message: String) {
+        if (::status.isInitialized) status.text = message
+    }
+
+    private fun applyBrightnessMode() {
+        if (!batteryMode) {
+            restoreBrightness()
+            return
+        }
+        if (normalScreenBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+            normalScreenBrightness = window.attributes.screenBrightness
+        }
+        val params = window.attributes
+        params.screenBrightness = 0.35f
+        window.attributes = params
+        updateModeButtons()
+    }
+
+    private fun restoreBrightness() {
+        val params = window.attributes
+        params.screenBrightness = normalScreenBrightness
+        window.attributes = params
+        normalScreenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    }
 
     override fun onPause() {
         super.onPause()
-        if (presenting && player.isPlaying) { player.pause(); pausedByLifecycle = true }
+        // Do not pause presentation playback here. Android may briefly pause/focus the
+        // activity while the call app or projection UI is being brought to the front.
     }
 
     override fun onResume() {
         super.onResume()
         setImmersive()
-        if (presenting && pausedByLifecycle) { player.play(); pausedByLifecycle = false }
+        if (presenting) {
+            player.playWhenReady = true
+            if (!player.isPlaying) player.play()
+            applyBrightnessMode()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -334,9 +435,13 @@ class MainActivity : Activity() {
 
     override fun onBackPressed() {
         if (presenting) {
-            if (presentationLock) { Toast.makeText(this, "Presentation Lock is on", Toast.LENGTH_SHORT).show(); return }
+            if (presentationLock) {
+                Toast.makeText(this, "Presentation Lock is on", Toast.LENGTH_SHORT).show()
+                return
+            }
             presenting = false
             controls.visibility = View.VISIBLE
+            restoreBrightness()
             setImmersive()
             return
         }
@@ -344,7 +449,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
+        restoreBrightness()
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }
@@ -352,14 +457,20 @@ class MainActivity : Activity() {
     private fun setImmersive() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         )
     }
 
     private class SimpleTextWatcher(private val callback: (String) -> Unit) : android.text.TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { callback(s?.toString().orEmpty()) }
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            callback(s?.toString().orEmpty())
+        }
         override fun afterTextChanged(s: android.text.Editable?) = Unit
     }
 }
