@@ -43,6 +43,15 @@ jobs:
           s = s.replace('root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(playerView)')
           s = s.replace('root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(controls)')
           p.write_text(s)
+
+          p = Path('app/src/main/java/com/videoshare/app/StudioActivity.kt')
+          s = p.read_text()
+          s = s.replace('val text = EditText(this).apply { hint = "Text to speak"; minLines = 4; gravity = Gravity.TOP }', 'val script = EditText(this).apply { hint = "Text to speak"; minLines = 4; gravity = Gravity.TOP }')
+          s = s.replace('body.addView(text, lp(0,0,0,8))\n        val permission', 'body.addView(script, lp(0,0,0,8))\n        val permission')
+          s = s.replace('uri == null || text.text.isBlank()', 'uri == null || script.text.isBlank()')
+          s = s.replace('generateVoice(uri, text.text.toString())', 'generateVoice(uri, script.text.toString())')
+          s = s.replace('voices.isEmpty() || text.text.isBlank()', 'voices.isEmpty() || script.text.isBlank()')
+          p.write_text(s)
           PY
 
       - name: Build debug APK
