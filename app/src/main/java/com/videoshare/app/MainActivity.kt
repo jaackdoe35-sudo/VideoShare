@@ -17,7 +17,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -48,13 +47,8 @@ class MainActivity : Activity() {
     private var muted = true
     private var shuffle = false
     private var batteryMode = false
-
-    private val pickSingleVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { acceptVideos(listOf(it)) }
-    }
-    private val pickVideos = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) acceptVideos(uris)
-    }
+    private val pickVideo = 1001
+    private val pickPlaylist = 1002
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,14 +113,12 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         scroll.addView(panel, ScrollView.LayoutParams(-1, -2))
-
         panel.addView(TextView(this).apply {
             text = "VideoShare"
             setTextColor(android.graphics.Color.WHITE)
             textSize = 30f
             gravity = Gravity.CENTER
         }, marginParams(0, 0, 0, 12))
-
         status = TextView(this).apply {
             text = "Choose a video"
             setTextColor(0xFFE5E5E5.toInt())
@@ -134,19 +126,15 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         panel.addView(status, marginParams(0, 0, 0, 16))
-
-        panel.addView(button("CHOOSE VIDEO") { pickSingleVideo.launch(arrayOf("video/*")) }, marginParams(0, 0, 0, 8))
-        panel.addView(button("CHOOSE PLAYLIST") { pickVideos.launch(arrayOf("video/*")) }, marginParams(0, 0, 0, 8))
+        panel.addView(button("CHOOSE VIDEO") { chooseVideo() }, marginParams(0, 0, 0, 8))
+        panel.addView(button("CHOOSE PLAYLIST") { choosePlaylist() }, marginParams(0, 0, 0, 8))
         panel.addView(button("VIDEO LIBRARY") { showLibraryDialog() }, marginParams(0, 0, 0, 8))
-
         presentButton = button("PRESENT VIDEO") { startPresentation() }
         presentButton.isEnabled = false
         panel.addView(presentButton, marginParams(0, 0, 0, 8))
-
         panel.addView(button("FIT — SHOW FULL VIDEO") { setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT) }, marginParams(0, 0, 0, 6))
         panel.addView(button("FILL — CROP EDGES") { setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) }, marginParams(0, 0, 0, 6))
         panel.addView(button("STRETCH — FILL WITHOUT CROP") { setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL) }, marginParams(0, 0, 0, 8))
-
         repeatButton = button("REPEAT: ALL") { cycleRepeatMode() }
         shuffleButton = button("SHUFFLE: OFF") { shuffle = !shuffle; player.shuffleModeEnabled = shuffle; saveSettings(); updateModeButtons() }
         audioButton = button("AUDIO: MUTED") { muted = !muted; player.volume = if (muted) 0f else 1f; saveSettings(); updateModeButtons() }
@@ -157,14 +145,12 @@ class MainActivity : Activity() {
         panel.addView(audioButton, marginParams(0, 0, 0, 6))
         panel.addView(batteryButton, marginParams(0, 0, 0, 6))
         panel.addView(lockButton, marginParams(0, 0, 0, 10))
-
         panel.addView(TextView(this).apply {
             text = "Presentation mode has no player controls or touch actions. In your call app, choose screen sharing and select the VideoShare window."
             setTextColor(0xFFBDBDBD.toInt())
             textSize = 13f
             gravity = Gravity.CENTER
         })
-
         controls.addView(scroll, LinearLayout.LayoutParams(-1, -2))
         root.addView(controls, FrameLayout.LayoutParams(-1, -2).apply { gravity = Gravity.CENTER; leftMargin = 24; rightMargin = 24 })
         setContentView(root)
@@ -180,6 +166,39 @@ class MainActivity : Activity() {
 
     private fun marginParams(l: Int, t: Int, r: Int, b: Int) = LinearLayout.LayoutParams(-1, -2).apply { setMargins(l, t, r, b) }
 
+    private fun chooseVideo() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "video/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, pickVideo)
+    }
+
+    private fun choosePlaylist() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "video/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, pickPlaylist)
+    }
+
+    @Deprecated("Uses platform activity result for broad Android compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        if (requestCode == pickVideo) {
+            data.data?.let { uris += it }
+        } else if (requestCode == pickPlaylist) {
+            data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris += clip.getItemAt(i).uri }
+            if (uris.isEmpty()) data.data?.let { uris += it }
+        }
+        if (uris.isNotEmpty()) acceptVideos(uris)
+    }
+
     private fun acceptVideos(uris: List<Uri>) {
         val valid = uris.distinct().filter { hasReadAccess(it) }
         if (valid.isEmpty()) {
@@ -189,8 +208,8 @@ class MainActivity : Activity() {
         playlist.clear()
         playlist.addAll(valid)
         library.addAll(valid.map(Uri::toString))
-        saveSettings()
         prefs.edit().putStringSet("last_playlist", valid.map(Uri::toString).toSet()).apply()
+        saveSettings()
         preparePlaylist()
         presenting = false
         controls.visibility = View.VISIBLE
@@ -275,10 +294,12 @@ class MainActivity : Activity() {
                 val uri = Uri.parse(raw)
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 row.addView(button(uri.lastPathSegment ?: "Video") {
-                    playlist.clear(); playlist.add(uri); preparePlaylist(); updateStatus("Library video loaded");
+                    playlist.clear(); playlist.add(uri); preparePlaylist(); updateStatus("Library video loaded")
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(button(if (favorites.contains(raw)) "★" else "☆") {
-                    if (!favorites.add(raw)) favorites.remove(raw); saveSettings(); showLibraryDialog()
+                    if (!favorites.add(raw)) favorites.remove(raw)
+                    saveSettings()
+                    refresh(search.text.toString())
                 })
                 list.addView(row)
             }
