@@ -8,13 +8,10 @@ s = s.replace('val uploadName = queryName(resolver, uri)', 'val uploadName = uri
 s = s.replace('val uploadMime = resolver.getType(uri) ?: guessMime(uploadName)', 'val uploadMime = resolver.getType(uri) ?: "application/octet-stream"')
 s = s.replace('${escapeName(uploadName)}', '$uploadName')
 
-# Replace the existing Gradio result/queue implementation. The old source places upload()
-# before downloadResult(), so using upload() as the end marker was unreliable.
 start = s.find('    private fun call(')
-end = s.find('\n}\n\nprivate object Multipart', start)
+end = s.find('    private fun upload(', start)
 if start < 0 or end < 0:
-    raise SystemExit('Could not locate GradioSpace implementation')
-
+    raise SystemExit('Could not locate Gradio call/upload methods')
 replacement = r'''    private fun call(space: String, apiName: String, data: JSONArray, headers: Map<String,String>): JSONArray {
         val c = URL(space.trimEnd('/') + "/gradio_api/call/" + apiName).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 30000; c.readTimeout = 90000
@@ -98,30 +95,6 @@ replacement = r'''    private fun call(space: String, apiName: String, data: JSO
         return out.toByteArray()
     }
 
-    private fun upload(space: String, resolver: android.content.ContentResolver, uri: Uri, label: String, headers: Map<String,String>): UploadResult {
-        val boundary = "----VideoShareUpload${UUID.randomUUID()}"
-        val name = uri.lastPathSegment ?: label
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
-        val c = URL(space.trimEnd('/') + "/gradio_api/upload").openConnection() as HttpURLConnection
-        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 30000; c.readTimeout = 180000
-        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-        headers.forEach { (k,v) -> c.setRequestProperty(k,v) }
-        c.outputStream.use { out ->
-            fun line(x:String){out.write((x+"\r\n").toByteArray())}
-            line("--$boundary"); line("Content-Disposition: form-data; name=\"files\"; filename=\"$name\""); line("Content-Type: $mime"); line("")
-            resolver.openInputStream(uri)?.use { it.copyTo(out) } ?: error("Cannot read selected file")
-            line(""); line("--$boundary--")
-        }
-        val code=c.responseCode
-        val body=(if(code in 200..299)c.inputStream else c.errorStream).use{it.readBytes()}
-        if(code !in 200..299)error("Upload HTTP $code: ${String(body).take(500)}")
-        val first=JSONArray(String(body)).opt(0)
-        return if(first is JSONObject) UploadResult(first.optString("path"),first.optString("url").ifEmpty{null},first.optString("orig_name",name)) else UploadResult(first.toString(),null,name)
-    }
-
-    private fun fileData(upload: UploadResult): JSONObject = JSONObject().apply {
-        put("path", upload.path); if(upload.url!=null) put("url", upload.url); put("orig_name", upload.origName); put("meta", JSONObject().put("_type","gradio.FileData"))
-    }
 '''
 s = s[:start] + replacement + s[end:]
 p.write_text(s)
