@@ -1,0 +1,28 @@
+name: InnoAI LivePortrait Runtime Test
+on:
+  push:
+    branches: [ai-runtime-verified]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Test InnoAI LivePortrait
+        run: |
+          pip install -q gradio_client
+          python3 - <<'PY'
+          from gradio_client import Client, handle_file
+          import requests, pathlib
+          ref=pathlib.Path('/tmp/ref.jpg'); ref.write_bytes(requests.get('https://raw.githubusercontent.com/KlingAIResearch/LivePortrait/main/assets/examples/source/s9.jpg',timeout=120).content)
+          drv=pathlib.Path('/tmp/driving.mp4'); drv.write_bytes(requests.get('https://raw.githubusercontent.com/KlingAIResearch/LivePortrait/main/assets/examples/driving/d0.mp4',timeout=120).content)
+          c=Client('innoai/LivePortrait')
+          print(c.view_api())
+          try:
+              r=c.predict(handle_file(str(ref)),handle_file(str(drv)),True,True,True,api_name='/gpu_wrapped_execute_video')
+          except Exception as e:
+              print('VIDEO API FAILED',repr(e)); raise
+          print('RESULT',r)
+          if not r: raise SystemExit('No motion result')
+          print('INNOAI LIVEPORTRAIT TEST: PASS')
+          PY

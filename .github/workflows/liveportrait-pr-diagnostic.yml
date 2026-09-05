@@ -1,0 +1,23 @@
+name: LivePortrait PR Preview Diagnostic
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import requests
+          urls=['https://klingteam-liveportrait-pr-61.hf.space/config','https://klingteam-liveportrait-pr-61.hf.space/info']
+          for u in urls:
+              try:
+                  r=requests.get(u,timeout=30); print(u,r.status_code,r.text[:3000])
+              except Exception as e: print(u,repr(e))
+          PY

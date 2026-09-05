@@ -1,0 +1,33 @@
+name: LivePortrait Runtime Test
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Generate a real animation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, requests
+          base='https://klingteam-liveportrait.hf.space'
+          image='https://huggingface.co/spaces/KlingTeam/LivePortrait/resolve/main/assets/examples/source/s9.jpg?download=true'
+          video='https://huggingface.co/spaces/KlingTeam/LivePortrait/resolve/main/assets/examples/driving/d0.mp4?download=true'
+          def fd(url,name,mime):
+              return {'path':url,'url':url,'orig_name':name,'mime_type':mime,'is_stream':False,'meta':{'_type':'gradio.FileData'}}
+          data=[fd(image,'s9.jpg','image/jpeg'), {'video':fd(video,'d0.mp4','video/mp4'),'subtitles':None}, True, True, True]
+          r=requests.post(base+'/run/gpu_wrapped_execute_video',json={'data':data},timeout=60)
+          print('POST',r.status_code,r.text[:5000]); r.raise_for_status()
+          obj=r.json(); print('RESULT',json.dumps(obj)[:10000])
+          out=obj.get('data') or obj.get('output')
+          if not out: raise RuntimeError('No output returned')
+          print('MOTION RUNTIME TEST: PASS')
+          PY
