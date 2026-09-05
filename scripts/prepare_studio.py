@@ -9,9 +9,9 @@ s = s.replace('val uploadMime = resolver.getType(uri) ?: guessMime(uploadName)',
 s = s.replace('${escapeName(uploadName)}', '$uploadName')
 
 start = s.find('    private fun call(')
-end = s.find('    private fun upload(', start)
+end = s.find('\n}\n\nprivate object Multipart', start)
 if start < 0 or end < 0:
-    raise SystemExit('Could not locate Gradio call/upload methods')
+    raise SystemExit('Could not locate Gradio queue/result methods')
 replacement = r'''    private fun call(space: String, apiName: String, data: JSONArray, headers: Map<String,String>): JSONArray {
         val c = URL(space.trimEnd('/') + "/gradio_api/call/" + apiName).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 30000; c.readTimeout = 90000
@@ -94,7 +94,6 @@ replacement = r'''    private fun call(space: String, apiName: String, data: JSO
         out.write("RIFF".toByteArray()); leInt(36 + pcm.size); out.write("WAVE".toByteArray()); out.write("fmt ".toByteArray()); leInt(16); leShort(1); leShort(1); leInt(rate); leInt(rate * 2); leShort(2); leShort(16); out.write("data".toByteArray()); leInt(pcm.size); out.write(pcm)
         return out.toByteArray()
     }
-
 '''
 s = s[:start] + replacement + s[end:]
 p.write_text(s)
