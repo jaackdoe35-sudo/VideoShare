@@ -18,7 +18,7 @@ jobs:
           ref=pathlib.Path('/tmp/ref.flac'); ref.write_bytes(requests.get('https://storage.googleapis.com/chatterbox-demo-samples/prompts/male_old_movie.flac',timeout=120).content)
           c=Client('evalstate/Chatterbox')
           print(c.view_api())
-          result=c.predict('VideoShare voice clone runtime test.',handle_file(str(ref)),0.5,0.8,0,0.5,api_name='/generate')
+          result=c.predict('VideoShare voice clone runtime test.',handle_file(str(ref)),0.5,0.8,0,0.5,api_name='/generate_tts_audio_mcpui')
           print('RESULT',result)
           if not result: raise SystemExit('No voice result')
           print('EVALSTATE CHATTERBOX TEST: PASS')
