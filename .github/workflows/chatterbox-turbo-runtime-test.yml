@@ -1,0 +1,23 @@
+name: Chatterbox Turbo Runtime Test
+on:
+  push:
+    branches: [ai-runtime-verified]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: pip install -q gradio_client
+      - run: |
+          python3 - <<'PY'
+          from gradio_client import Client, handle_file
+          import requests, pathlib
+          ref=pathlib.Path('/tmp/ref.wav'); ref.write_bytes(requests.get('https://storage.googleapis.com/chatterbox-demo-samples/prompts/female_random_podcast.wav',timeout=120).content)
+          c=Client('ResembleAI/chatterbox-turbo-demo')
+          print(c.view_api())
+          result=c.predict('VideoShare Turbo voice runtime test.',handle_file(str(ref)),0.8,0,0.0,0.95,1000,1.2,True,api_name='/generate')
+          print('RESULT',result)
+          if not result: raise SystemExit('No voice result')
+          print('CHATTERBOX TURBO TEST: PASS')
+          PY
