@@ -20,7 +20,7 @@ jobs:
             echo "Could not locate sdkmanager under ANDROID_HOME=$ANDROID_HOME"
             exit 1
           fi
-          yes | "$SDKMANAGER" --licenses
+          yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
