@@ -151,13 +151,13 @@ private object GradioSpace {
         // The Turbo Space API includes its loaded model state as the first input.
         // It is null-safe because the Space reloads the model inside the GPU function when needed.
         val data=JSONArray().put(JSONObject.NULL).put(text.take(300)).put(fileData(ref)).put(0.8).put(0).put(0.0).put(0.95).put(1000).put(1.2).put(true)
-        return downloadResult(space,call(space,"generate",data,headers),headers)
+        return downloadResult(space,call(space, "generate", data, headers),headers)
     }
 
     fun generateWanAnimate2(space:String,resolver:android.content.ContentResolver,image:Uri,motion:Uri,headers:Map<String,String>):ByteArray{
         val img=upload(space,resolver,image,"character.jpg",headers);val vid=upload(space,resolver,motion,"driving-video.mp4",headers)
         val data=JSONArray().put(fileData(img)).put(fileData(vid)).put("a person").put(2.0).put(480).put(384).put(6).put(1.0).put(5.0).put("").put(0)
-        return downloadResult(space,call(space,"animate",data,headers),headers)
+        return downloadResult(space,call(space, "animate", data, headers),headers)
     }
 
     private fun upload(space:String,resolver:android.content.ContentResolver,uri:Uri,label:String,headers:Map<String,String>):UploadResult{
