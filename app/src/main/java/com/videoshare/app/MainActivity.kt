@@ -182,7 +182,7 @@ class MainActivity : Activity() {
                 callStyle = !callStyle
                 prefs.edit().putBoolean("call_style", callStyle).apply()
                 text = if (callStyle) "Call-style Preview: On" else "Call-style Preview: Off"
-                if (presenting) callOverlay.visibility = if (callStyle) View.VISIBLE else View.GONE
+                // Presentation mode must show only the video; the preview overlay is intentionally suppressed.
             }
         }
         panel.addView(callStyleButton, marginParams(0, 0, 0, 8))
@@ -394,7 +394,7 @@ class MainActivity : Activity() {
         presenting = true
         presentationStartedAt = System.currentTimeMillis()
         controls.visibility = View.GONE
-        callOverlay.visibility = if (callStyle) View.VISIBLE else View.GONE
+        callOverlay.visibility = View.GONE
         playerView.useController = false
         player.playWhenReady = true
         player.play()
@@ -455,7 +455,7 @@ class MainActivity : Activity() {
             callOverlay.visibility = View.GONE
         } else if (presenting) {
             controls.visibility = View.GONE
-            callOverlay.visibility = if (callStyle) View.VISIBLE else View.GONE
+            callOverlay.visibility = View.GONE
             setImmersive()
         } else {
             controls.visibility = View.VISIBLE
