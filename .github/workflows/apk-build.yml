@@ -61,8 +61,8 @@ jobs:
           from pathlib import Path
           p = Path('app/src/main/java/com/videoshare/app/MainActivity.kt')
           s = p.read_text()
-          s = s.replace('root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(playerView)')
-          s = s.replace('root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(controls)')
+          s = s.replace('root.addView(playerView)', 'root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))')
+          s = s.replace('root.addView(controls)', 'root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))')
           p.write_text(s)
           PY
           python3 scripts/prepare_studio.py
