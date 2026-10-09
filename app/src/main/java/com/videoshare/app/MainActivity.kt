@@ -1,12 +1,17 @@
 package com.videoshare.app
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.content.res.Configuration
+import android.util.Rational
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -396,6 +401,7 @@ class MainActivity : Activity() {
         applyBrightnessMode()
         setImmersive()
         handler.post(timerRunnable)
+        updatePictureInPictureParams()
     }
 
     private fun stopPresentation() {
@@ -405,6 +411,56 @@ class MainActivity : Activity() {
         handler.removeCallbacks(timerRunnable)
         window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         clearImmersive()
+        updatePictureInPictureParams()
+    }
+
+    /**
+     * Keep the video visible in a system-managed floating window when the user
+     * leaves VideoShare to open WhatsApp. No overlay permission or accessibility
+     * service is needed. The user must share the whole screen in WhatsApp if they
+     * want the PiP window itself included in the shared capture.
+     */
+    private fun supportsPictureInPicture(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun updatePictureInPictureParams() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !supportsPictureInPicture()) return
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(presenting)
+        }
+        setPictureInPictureParams(builder.build())
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 8–11 do not support the automatic PiP entry flag.
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S &&
+            presenting && supportsPictureInPicture()) {
+            enterPictureInPictureMode(PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build())
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            controls.visibility = View.GONE
+            callOverlay.visibility = View.GONE
+        } else if (presenting) {
+            controls.visibility = View.GONE
+            callOverlay.visibility = if (callStyle) View.VISIBLE else View.GONE
+            setImmersive()
+        } else {
+            controls.visibility = View.VISIBLE
+            callOverlay.visibility = View.GONE
+        }
     }
 
     private fun toggleMute() {
