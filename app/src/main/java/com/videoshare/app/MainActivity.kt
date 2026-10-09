@@ -56,7 +56,8 @@ class MainActivity : Activity() {
     private var locked = false
     private var batteryMode = false
     private var callStyle = true
-    private var aspectMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    // Crop the video to fill the available screen area without letterboxing.
+    private var aspectMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     private var presentationStartedAt = 0L
 
     private val timerRunnable = object : Runnable {
@@ -193,7 +194,7 @@ class MainActivity : Activity() {
         }, marginParams(0, 0, 0, 8))
 
         panel.addView(Button(this).apply {
-            text = "Aspect: Fit"
+            text = "Aspect: Crop"
             setOnClickListener {
                 aspectMode = when (aspectMode) {
                     AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
