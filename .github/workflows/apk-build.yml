@@ -22,14 +22,33 @@ jobs:
           fi
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
-      - name: Set up Gradle (retry transient download failures)
-        uses: Wandalen/wretry.action@v1.4.0
+      # Retry the setup action itself. The third-party retry wrapper currently
+      # fails to load on GitHub Actions before the wrapped action can run.
+      - name: Set up Gradle (attempt 1)
+        id: gradle_setup_1
+        uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
         with:
-          action: gradle/actions/setup-gradle@v4
-          with: |
-            gradle-version: '8.11.1'
-          attempt_limit: 3
-          attempt_delay: 15000
+          gradle-version: '8.11.1'
+      - name: Set up Gradle (attempt 2)
+        id: gradle_setup_2
+        if: steps.gradle_setup_1.outcome != 'success'
+        uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
+        with:
+          gradle-version: '8.11.1'
+      - name: Set up Gradle (attempt 3)
+        id: gradle_setup_3
+        if: steps.gradle_setup_1.outcome != 'success' && steps.gradle_setup_2.outcome != 'success'
+        uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
+        with:
+          gradle-version: '8.11.1'
+      - name: Fail if all Gradle setup attempts failed
+        if: steps.gradle_setup_1.outcome != 'success' && steps.gradle_setup_2.outcome != 'success' && steps.gradle_setup_3.outcome != 'success'
+        run: |
+          echo "Gradle setup failed after three attempts."
+          exit 1
       - name: Normalize and verify Studio source
         run: |
           python3 - <<'PY'
