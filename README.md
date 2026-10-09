@@ -14,3 +14,5 @@ The app does not modify WhatsApp and does not attempt to bypass Android's screen
 
 ## Build
 GitHub Actions builds a debug APK using Android API 35, Build Tools 35.0.0, JDK 17, and Gradle 8.9.2.
+
+Hi
