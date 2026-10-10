@@ -431,7 +431,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Choose a video first", Toast.LENGTH_SHORT).show()
             return
         }
-        startService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_START))
+        startForegroundService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_START))
         presenting = true
         presentationStartedAt = System.currentTimeMillis()
         controls.visibility = View.GONE
