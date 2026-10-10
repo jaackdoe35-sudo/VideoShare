@@ -3,6 +3,8 @@ package com.videoshare.app
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.ComponentName
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.SharedPreferences
 import android.graphics.Color
@@ -14,6 +16,7 @@ import android.content.res.Configuration
 import android.util.Rational
 import android.os.Handler
 import android.os.Looper
+import android.os.IBinder
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -46,6 +49,9 @@ class MainActivity : Activity() {
     private lateinit var callTimer: TextView
     private lateinit var prefs: SharedPreferences
     private lateinit var player: ExoPlayer
+    private var serviceBound = false
+    private var serviceReady = false
+    private var pendingPlaylist: List<String>? = null
     private val playlist = mutableListOf<MediaItem>()
     private val library = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
@@ -59,6 +65,30 @@ class MainActivity : Activity() {
     // Crop the video to fill the available screen area without letterboxing.
     private var aspectMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     private var presentationStartedAt = 0L
+
+    private val playbackConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val playbackBinder = service as? PlaybackService.PlaybackBinder ?: return
+            player = playbackBinder.getPlayer()
+            serviceReady = true
+            playerView.player = player
+            player.repeatMode = repeatMode
+            player.shuffleModeEnabled = shuffle
+            player.volume = if (muted) 0f else 1f
+            presentButton.isEnabled = true
+            val pending = pendingPlaylist
+            if (pending != null) {
+                pendingPlaylist = null
+                setPlaylist(pending)
+            } else {
+                restoreLastPlaylist()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            serviceReady = false
+        }
+    }
 
     private val timerRunnable = object : Runnable {
         override fun run() {
@@ -77,10 +107,10 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("videoshare", MODE_PRIVATE)
         callStyle = prefs.getBoolean("call_style", true)
-        player = ExoPlayer.Builder(this).build()
         buildUi()
         restoreLibrary()
-        restoreLastPlaylist()
+        presentButton.isEnabled = false
+        serviceBound = bindService(Intent(this, PlaybackService::class.java), playbackConnection, BIND_AUTO_CREATE)
     }
 
     private fun buildUi() {
@@ -88,7 +118,7 @@ class MainActivity : Activity() {
         setContentView(root)
 
         playerView = PlayerView(this).apply {
-            player = this@MainActivity.player
+            player = null
             useController = false
             resizeMode = aspectMode
             setBackgroundColor(Color.BLACK)
@@ -152,7 +182,7 @@ class MainActivity : Activity() {
             text = "Shuffle: Off"
             setOnClickListener {
                 shuffle = !shuffle
-                player.shuffleModeEnabled = shuffle
+                if (serviceReady) player.shuffleModeEnabled = shuffle
                 text = if (shuffle) "Shuffle: On" else "Shuffle: Off"
             }
         }
@@ -362,6 +392,11 @@ class MainActivity : Activity() {
     }
 
     private fun setPlaylist(uris: List<String>) {
+        if (!serviceReady) {
+            pendingPlaylist = uris.toList()
+            status.text = if (uris.size == 1) "1 video selected" else "${uris.size} videos selected"
+            return
+        }
         playlist.clear()
         playlist.addAll(uris.map { MediaItem.fromUri(Uri.parse(it)) })
         player.setMediaItems(playlist)
@@ -388,10 +423,15 @@ class MainActivity : Activity() {
     }
 
     private fun startPresentation() {
+        if (!serviceReady) {
+            Toast.makeText(this, "Playback is still starting", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (playlist.isEmpty()) {
             Toast.makeText(this, "Choose a video first", Toast.LENGTH_SHORT).show()
             return
         }
+        startService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_START))
         presenting = true
         presentationStartedAt = System.currentTimeMillis()
         controls.visibility = View.GONE
@@ -406,6 +446,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopPresentation() {
+        startService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_STOP))
         presenting = false
         controls.visibility = View.VISIBLE
         callOverlay.visibility = View.GONE
@@ -465,6 +506,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMute() {
+        if (!serviceReady) return
         muted = !muted
         player.volume = if (muted) 0f else 1f
         audioButton.text = if (muted) "Unmute" else "Mute"
@@ -477,7 +519,7 @@ class MainActivity : Activity() {
             Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF
             else -> Player.REPEAT_MODE_ALL
         }
-        player.repeatMode = repeatMode
+        if (serviceReady) player.repeatMode = repeatMode
         repeatButton.text = when (repeatMode) {
             Player.REPEAT_MODE_ONE -> "Repeat: One"
             Player.REPEAT_MODE_OFF -> "Repeat: Off"
@@ -549,7 +591,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(timerRunnable)
-        player.release()
+        if (serviceBound) {
+            unbindService(playbackConnection)
+            serviceBound = false
+        }
         super.onDestroy()
     }
 
