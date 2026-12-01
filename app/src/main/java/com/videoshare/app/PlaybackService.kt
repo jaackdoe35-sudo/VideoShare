@@ -108,29 +108,11 @@ class PlaybackService : MediaSessionService() {
     private fun restoreSavedMedia() {
         val savedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() } ?: return
-
-        val parsedUri = Uri.parse(savedUri)
-        val hasPersistedGrant = contentResolver.persistedUriPermissions.any {
-            it.uri == parsedUri && it.isReadPermission
+        val uri = Uri.parse(savedUri)
+        val hasPersistedReadGrant = contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission
         }
-        if (!hasPersistedGrant) {
-            preferences.edit()
-                .remove(PlaybackStateStore.KEY_VIDEO_URI)
-                .remove(PlaybackStateStore.KEY_POSITION_MS)
-                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
-                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED")
-                .apply()
-            resumeAfterServiceRecovery = false
-            return
-        }
-
-        val parsedUri = Uri.parse(savedUri)
-        val persistedReadGrant = contentResolver.persistedUriPermissions.any {
-            it.uri == parsedUri && it.isReadPermission
-        }
-        if (!persistedReadGrant) {
+        if (!hasPersistedReadGrant) {
             preferences.edit()
                 .remove(PlaybackStateStore.KEY_VIDEO_URI)
                 .remove(PlaybackStateStore.KEY_POSITION_MS)
@@ -147,10 +129,7 @@ class PlaybackService : MediaSessionService() {
             .coerceAtLeast(0L)
         resumeAfterServiceRecovery =
             preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-
-        // Set the recovery position as part of the media item before prepare,
-        // avoiding a transient prepare-at-zero state racing the checkpoint task.
-        player.setMediaItem(MediaItem.fromUri(parsedUri), position)
+        player.setMediaItem(MediaItem.fromUri(uri), position)
         player.prepare()
     }
 
