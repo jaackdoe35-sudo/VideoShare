@@ -103,10 +103,6 @@ class PlaybackService : MediaSessionService() {
         val controllerInfoType = controllerInfo.connectionHints.getString(
             MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
         )
-        val isMediaButtonFallback = SessionAccessPolicy.isMediaButtonFallback(
-            controllerInfo.packageName,
-            controllerInfoType
-        )
         if (!SessionAccessPolicy.isAllowed(
                 controllerInfo.isTrusted,
                 controllerInfo.packageName,
