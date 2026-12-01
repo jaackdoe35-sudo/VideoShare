@@ -346,8 +346,14 @@ class MainActivity : Activity() {
 
     private fun connectPlaybackService() {
         if (controllerFuture != null || controller != null) return
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token)
+        // Media3 may defer the actual unbind while pending session commands are
+        // drained. Binding with an Activity context lets Activity destruction
+        // implicitly unbind first, so Media3's later explicit unbind can crash
+        // with "Service not registered". Keep the binding on the application
+        // context; the controller is still explicitly released from onStop().
+        val appContext = applicationContext
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token)
             .setListener(controllerListener)
             .buildAsync()
         controllerFuture = future
