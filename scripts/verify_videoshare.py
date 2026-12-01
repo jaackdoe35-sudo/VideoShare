@@ -87,8 +87,8 @@ def main() -> int:
             "JUnit unit-test dependency is declared")
     require("MediaController" in activity and "SessionToken" in activity,
             "Activity connects to the playback MediaSession")
-    require("HandoffPolicy.START_DELAY_MS" in activity,
-            "Activity uses the tested three-second handoff delay")
+    require("HandoffPolicy.remainingStartDelayMs" in activity,
+            "Activity measures the three-second delay from foreground return")
     require("HandoffPolicy.isPendingFresh" in activity,
             "Activity rejects expired pending handoffs")
     require("KEY_PENDING_START_AT" in activity and "onPause()" in activity,
