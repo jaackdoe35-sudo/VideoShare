@@ -68,6 +68,23 @@ jobs:
       - name: Run unit tests and Android lint
         run: gradle --no-daemon testDebugUnitTest lintDebug
 
+      - name: Enable KVM or configure software-emulation fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available to the runner."
+          else
+            echo "::warning::KVM is not accessible; enabling Android Emulator TCG software fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
       - name: Run Android emulator smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -75,6 +92,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
           script: gradle --no-daemon connectedDebugAndroidTest
 
       - name: Build debug APK
