@@ -1,6 +1,7 @@
 package com.videoshare.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -50,6 +52,12 @@ class MainActivity : Activity() {
     private var videoPrepared = false
     private var playbackStarted = false
     private var activityResumed = false
+    private var activityStarted = false
+    private var connectionAttempts = 0
+    private var handoffResumeElapsedMs: Long? = null
+    private var playbackErrorDialog: AlertDialog? = null
+    private var connectionErrorDialog: AlertDialog? = null
+    private val retryControllerConnection = Runnable { if (activityStarted && controller == null && controllerFuture == null) connectPlaybackService() }
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
@@ -130,6 +138,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        activityStarted = true
         connectPlaybackService()
     }
 
@@ -153,7 +162,9 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        activityStarted = false
         handler.removeCallbacks(startPlayback)
+        handler.removeCallbacks(retryControllerConnection)
         val future = controllerFuture
         controllerFuture = null
         controller?.removeListener(playerListener)
