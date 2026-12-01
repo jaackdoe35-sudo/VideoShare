@@ -622,6 +622,7 @@ class MainActivity : Activity() {
         }
         val readable = try { contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false } catch (_: Exception) { false }
         if (!readable) {
+            releasePersistedReadPermission(uri)
             showSelectionAccessError()
             return
         }
@@ -652,6 +653,8 @@ class MainActivity : Activity() {
     }
 
     private fun prepareVideo(uri: Uri) {
+        val previousUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(playbackStartWatchdog)
         startCommandIssued = false
@@ -670,6 +673,9 @@ class MainActivity : Activity() {
             .remove(PlaybackStateStore.KEY_PENDING_START_AT)
             .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
             .apply()
+        if (previousUri != null && previousUri != uri) {
+            releasePersistedReadPermission(previousUri)
+        }
         controller?.let { activeController ->
             activeController.pause()
             activeController.setMediaItem(MediaItem.fromUri(uri))
