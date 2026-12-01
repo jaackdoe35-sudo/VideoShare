@@ -66,12 +66,10 @@ class MainActivity : Activity() {
             if (controller !== disconnectedController) return
 
             disconnectedController.removeListener(playerListener)
-            val disconnectedFuture = controllerFuture
+            // Media3 documents that a disconnected controller is already
+            // unavailable and does not need to be released again here.
             controller = null
             controllerFuture = null
-            if (disconnectedFuture != null) {
-                try { MediaController.releaseFuture(disconnectedFuture) } catch (_: Exception) { }
-            }
             playbackStarted = false
             detachPlayerSurface()
             if (videoPrepared && ::blackCover.isInitialized) {
