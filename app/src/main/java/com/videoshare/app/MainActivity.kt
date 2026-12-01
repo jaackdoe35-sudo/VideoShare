@@ -594,6 +594,9 @@ class MainActivity : Activity() {
         // A newly attached surface must render its own first frame. The previous
         // surface's rendered-frame callback cannot be reused after detachment.
         firstFrameRendered = false
+        if (videoPrepared && ::blackCover.isInitialized) {
+            blackCover.visibility = View.VISIBLE
+        }
         if (::playerView.isInitialized && playerView.player != null) playerView.player = null
     }
 
