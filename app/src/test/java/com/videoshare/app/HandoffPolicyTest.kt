@@ -44,6 +44,13 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.shouldArmPendingStart(true, false, false, true))
     }
 
+    @Test fun serviceRecoveryRequiresPlayingStateValidGrantAndNoPendingHandoff() {
+        assertTrue(HandoffPolicy.shouldResumeAfterServiceRecovery(true, false, true))
+        assertFalse(HandoffPolicy.shouldResumeAfterServiceRecovery(false, false, true))
+        assertFalse(HandoffPolicy.shouldResumeAfterServiceRecovery(true, true, true))
+        assertFalse(HandoffPolicy.shouldResumeAfterServiceRecovery(true, false, false))
+    }
+
     @Test fun controllerRetriesUseBoundedBackoff() {
         assertEquals(500L, HandoffPolicy.controllerRetryDelayMs(1))
         assertEquals(1_500L, HandoffPolicy.controllerRetryDelayMs(2))
