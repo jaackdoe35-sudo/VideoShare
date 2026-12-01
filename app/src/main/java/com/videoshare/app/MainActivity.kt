@@ -42,11 +42,7 @@ class MainActivity : Activity() {
     private lateinit var audioButton: Button
     private lateinit var repeatButton: Button
     private lateinit var shuffleButton: Button
-    private lateinit var lockButton: Button
     private lateinit var batteryButton: Button
-    private lateinit var callStyleButton: Button
-    private lateinit var callOverlay: LinearLayout
-    private lateinit var callTimer: TextView
     private lateinit var prefs: SharedPreferences
     private lateinit var player: ExoPlayer
     private var serviceBound = false
@@ -59,12 +55,9 @@ class MainActivity : Activity() {
     private var muted = false
     private var repeatMode = Player.REPEAT_MODE_ALL
     private var shuffle = false
-    private var locked = false
     private var batteryMode = false
-    private var callStyle = true
     // Crop the video to fill the available screen area without letterboxing.
     private var aspectMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-    private var presentationStartedAt = 0L
 
     private val playbackConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -90,23 +83,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private val timerRunnable = object : Runnable {
-        override fun run() {
-            if (presenting) {
-                val elapsed = ((System.currentTimeMillis() - presentationStartedAt) / 1000L).coerceAtLeast(0L)
-                val minutes = elapsed / 60L
-                val seconds = elapsed % 60L
-                callTimer.text = String.format("%02d:%02d", minutes, seconds)
-                handler.postDelayed(this, 1000L)
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("videoshare", MODE_PRIVATE)
-        callStyle = prefs.getBoolean("call_style", true)
         buildUi()
         restoreLibrary()
         presentButton.isEnabled = false
@@ -128,7 +108,6 @@ class MainActivity : Activity() {
         }
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
 
-        buildCallOverlay()
 
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -161,10 +140,22 @@ class MainActivity : Activity() {
         }, marginParams(0, 0, 0, 8))
 
         presentButton = Button(this).apply {
-            text = "Present"
+            text = "Play video"
             setOnClickListener { if (presenting) stopPresentation() else startPresentation() }
         }
         panel.addView(presentButton, marginParams(0, 0, 0, 8))
+
+        panel.addView(Button(this).apply {
+            text = "Open WhatsApp"
+            setOnClickListener { openWhatsAppWithVideo() }
+        }, marginParams(0, 0, 0, 8))
+
+        panel.addView(TextView(this).apply {
+            text = "Opens WhatsApp while the video stays available in a floating Picture-in-Picture window when supported."
+            setTextColor(0xFFB7C0D1.toInt())
+            textSize = 13f
+            gravity = Gravity.CENTER
+        }, marginParams(8, 0, 8, 12))
 
         audioButton = Button(this).apply {
             text = "Mute"
@@ -188,35 +179,17 @@ class MainActivity : Activity() {
         }
         panel.addView(shuffleButton, marginParams(0, 0, 0, 8))
 
-        lockButton = Button(this).apply {
-            text = "Presentation Lock: Off"
-            setOnClickListener {
-                locked = !locked
-                text = if (locked) "Presentation Lock: On" else "Presentation Lock: Off"
-            }
-        }
-        panel.addView(lockButton, marginParams(0, 0, 0, 8))
 
         batteryButton = Button(this).apply {
-            text = "Battery-conscious: Off"
+            text = "Dim screen: Off"
             setOnClickListener {
                 batteryMode = !batteryMode
-                text = if (batteryMode) "Battery-conscious: On" else "Battery-conscious: Off"
+                text = if (batteryMode) "Dim screen: On" else "Dim screen: Off"
                 if (presenting) applyBrightnessMode()
             }
         }
         panel.addView(batteryButton, marginParams(0, 0, 0, 8))
 
-        callStyleButton = Button(this).apply {
-            text = if (callStyle) "Call-style Preview: On" else "Call-style Preview: Off"
-            setOnClickListener {
-                callStyle = !callStyle
-                prefs.edit().putBoolean("call_style", callStyle).apply()
-                text = if (callStyle) "Call-style Preview: On" else "Call-style Preview: Off"
-                // Presentation mode must show only the video; the preview overlay is intentionally suppressed.
-            }
-        }
-        panel.addView(callStyleButton, marginParams(0, 0, 0, 8))
 
         panel.addView(Button(this).apply {
             text = "Library"
@@ -242,125 +215,6 @@ class MainActivity : Activity() {
 
         controls.addView(scroll, LinearLayout.LayoutParams(-1, -2))
         root.addView(controls, FrameLayout.LayoutParams(-1, -1))
-    }
-
-    private fun buildCallOverlay() {
-        callOverlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20, 18, 20, 20)
-            setBackgroundColor(Color.TRANSPARENT)
-            visibility = View.GONE
-        }
-
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val identity = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        identity.addView(TextView(this).apply {
-            text = "VideoShare"
-            setTextColor(Color.WHITE)
-            textSize = 17f
-        })
-        val connection = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        connection.addView(TextView(this).apply {
-            text = "●"
-            setTextColor(Color.rgb(76, 220, 110))
-            textSize = 11f
-        })
-        connection.addView(TextView(this).apply {
-            text = " Connected"
-            setTextColor(0xDDFFFFFF.toInt())
-            textSize = 12f
-        })
-        identity.addView(connection)
-        top.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val livePill = TextView(this).apply {
-            text = "  LIVE  "
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            gravity = Gravity.CENTER
-            background = roundedBackground(0xB3000000.toInt(), 18f)
-            setPadding(2, 7, 2, 7)
-        }
-        top.addView(livePill, LinearLayout.LayoutParams(-2, -2))
-        top.addView(TextView(this).apply {
-            text = "  •  "
-            setTextColor(0xCCFFFFFF.toInt())
-            textSize = 13f
-        })
-        callTimer = TextView(this).apply {
-            text = "00:00"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-        }
-        top.addView(callTimer)
-        callOverlay.addView(top, LinearLayout.LayoutParams(-1, -2))
-
-        val spacer = View(this)
-        callOverlay.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
-
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(16, 14, 16, 12)
-            background = roundedBackground(0xB3000000.toInt(), 26f)
-        }
-        bottom.addView(TextView(this).apply {
-            text = "VideoShare Preview"
-            setTextColor(0xEEFFFFFF.toInt())
-            textSize = 12f
-            gravity = Gravity.CENTER
-        })
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        actions.addView(callActionButton(if (muted) "Mic off" else "Mic", 0xCC222222.toInt()) { toggleMute(); updateCallOverlay() })
-        actions.addView(callActionButton("Speaker", 0xCC222222.toInt()) { })
-        actions.addView(callActionButton("End", 0xFFE53935.toInt()) { stopPresentation() })
-        bottom.addView(actions, LinearLayout.LayoutParams(-1, -2))
-        callOverlay.addView(bottom, LinearLayout.LayoutParams(-1, -2))
-
-        val lp = FrameLayout.LayoutParams(-1, -1)
-        root.addView(callOverlay, lp)
-    }
-
-    private fun callActionButton(label: String, color: Int, action: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            gravity = Gravity.CENTER
-            background = roundedBackground(color, 28f)
-            setPadding(22, 13, 22, 13)
-            setOnClickListener { action() }
-            val lp = LinearLayout.LayoutParams(0, -2, 1f)
-            lp.setMargins(6, 10, 6, 2)
-            layoutParams = lp
-        }
-    }
-
-    private fun updateCallOverlay() {
-        if (callOverlay.childCount > 1) {
-            val bottom = callOverlay.getChildAt(callOverlay.childCount - 1) as? LinearLayout ?: return
-            val actions = bottom.getChildAt(1) as? LinearLayout ?: return
-            val mic = actions.getChildAt(0) as? TextView ?: return
-            mic.text = if (muted) "Mic off" else "Mic"
-        }
-    }
-
-    private fun roundedBackground(color: Int, radius: Float): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = radius
-        }
     }
 
     private fun marginParams(l: Int, t: Int, r: Int, b: Int): LinearLayout.LayoutParams {
@@ -433,24 +287,59 @@ class MainActivity : Activity() {
         }
         startForegroundService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_START))
         presenting = true
-        presentationStartedAt = System.currentTimeMillis()
         controls.visibility = View.GONE
-        callOverlay.visibility = View.GONE
         playerView.useController = false
         player.playWhenReady = true
         player.play()
         applyBrightnessMode()
         setImmersive()
-        handler.post(timerRunnable)
         updatePictureInPictureParams()
     }
 
+    private fun openWhatsAppWithVideo() {
+        if (!serviceReady) {
+            Toast.makeText(this, "Playback is still starting", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (playlist.isEmpty()) {
+            Toast.makeText(this, "Choose a video first", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val whatsappIntent = sequenceOf("com.whatsapp", "com.whatsapp.w4b")
+            .mapNotNull { packageName -> packageManager.getLaunchIntentForPackage(packageName) }
+            .firstOrNull()
+        if (whatsappIntent == null) {
+            Toast.makeText(this, "WhatsApp is not installed", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        if (!presenting) startPresentation()
+
+        val canUsePip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && supportsPictureInPicture()
+        if (canUsePip && !isInPictureInPictureMode) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        }
+
+        // Launch WhatsApp only after the system has had a moment to complete
+        // the PiP transition. Playback itself remains owned by PlaybackService.
+        handler.postDelayed({
+            try {
+                startActivity(whatsappIntent)
+            } catch (error: Exception) {
+                Toast.makeText(this, "Could not open WhatsApp: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
+            }
+        }, if (canUsePip) 350L else 0L)
+    }
+
     private fun stopPresentation() {
+        if (serviceReady) player.pause()
         startService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_STOP))
         presenting = false
         controls.visibility = View.VISIBLE
-        callOverlay.visibility = View.GONE
-        handler.removeCallbacks(timerRunnable)
         window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         clearImmersive()
         updatePictureInPictureParams()
@@ -494,14 +383,11 @@ class MainActivity : Activity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
             controls.visibility = View.GONE
-            callOverlay.visibility = View.GONE
         } else if (presenting) {
             controls.visibility = View.GONE
-            callOverlay.visibility = View.GONE
             setImmersive()
         } else {
             controls.visibility = View.VISIBLE
-            callOverlay.visibility = View.GONE
         }
     }
 
@@ -510,7 +396,6 @@ class MainActivity : Activity() {
         muted = !muted
         player.volume = if (muted) 0f else 1f
         audioButton.text = if (muted) "Unmute" else "Mute"
-        updateCallOverlay()
     }
 
     private fun cycleRepeat() {
@@ -590,7 +475,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(timerRunnable)
         if (serviceBound) {
             unbindService(playbackConnection)
             serviceBound = false
