@@ -408,8 +408,10 @@ class MainActivity : Activity() {
         }
 
         if (activityResumed && videoPrepared && !playbackStarted && controller != null) {
+            if (handoffResumeElapsedMs == null) handoffResumeElapsedMs = SystemClock.elapsedRealtime()
+            val remaining = HandoffPolicy.remainingStartDelayMs(handoffResumeElapsedMs!!, SystemClock.elapsedRealtime())
             handler.removeCallbacks(startPlayback)
-            handler.postDelayed(startPlayback, HandoffPolicy.START_DELAY_MS)
+            handler.postDelayed(startPlayback, remaining)
         }
     }
 
@@ -433,5 +435,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_VIDEO = 410
+        private const val MAX_CONNECTION_RETRIES = 3
+        private val CONNECTION_RETRY_DELAYS_MS = longArrayOf(500L, 1_500L, 3_000L)
     }
 }
