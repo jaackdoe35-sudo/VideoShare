@@ -392,6 +392,10 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    private fun releasePersistedReadPermission(uri: Uri) {
+        try { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+    }
+
     private fun prepareVideo(uri: Uri) {
         handler.removeCallbacks(startPlayback)
         detachPlayerSurface()
@@ -424,14 +428,17 @@ class MainActivity : Activity() {
         playbackStarted = false
         selectedUri = null
         if (clearStoredSelection) {
+            val oldUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)?.let(Uri::parse)
             preferences.edit()
                 .remove(PlaybackStateStore.KEY_VIDEO_URI)
                 .remove(PlaybackStateStore.KEY_POSITION_MS)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
                 .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
                 .apply()
             controller?.pause()
+            if (oldUri != null) releasePersistedReadPermission(oldUri)
             controller?.clearMediaItems()
         }
         blackCover.visibility = View.GONE
