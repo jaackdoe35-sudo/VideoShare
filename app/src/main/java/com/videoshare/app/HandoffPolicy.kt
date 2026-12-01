@@ -25,6 +25,12 @@ internal object HandoffPolicy {
         playbackRequested: Boolean
     ): Boolean = videoPrepared && !playbackStarted && !startCommandIssued && !playbackRequested
 
+    fun shouldResumeAfterServiceRecovery(
+        wasPlaying: Boolean,
+        pendingHandoff: Boolean,
+        hasPersistedReadGrant: Boolean
+    ): Boolean = wasPlaying && !pendingHandoff && hasPersistedReadGrant
+
     fun remainingStartDelayMs(resumedAtElapsedMs: Long, nowElapsedMs: Long): Long {
         if (resumedAtElapsedMs <= 0L || nowElapsedMs < resumedAtElapsedMs) {
             return START_DELAY_MS
