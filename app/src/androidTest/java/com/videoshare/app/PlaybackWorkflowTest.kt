@@ -35,22 +35,34 @@ class PlaybackWorkflowTest {
 
     @Before
     fun resetPlaybackState() {
-        // The previous ActivityScenario releases its MediaController asynchronously.
-        // Drain its main-thread release/unbind work before stopping the service for
-        // the next test, otherwise Media3 can attempt to unbind an already-stopped
-        // session connection during test teardown.
-        instrumentation.waitForIdleSync()
-        targetContext.stopService(Intent(targetContext, PlaybackService::class.java))
         instrumentation.waitForIdleSync()
         preferences.edit().clear().commit()
     }
 
     @After
     fun stopPlaybackAndClearState() {
-        // ActivityScenario.use closes the Activity before @After. Let MediaController
-        // finish its posted release before the test forcibly stops PlaybackService.
-        instrumentation.waitForIdleSync()
-        targetContext.stopService(Intent(targetContext, PlaybackService::class.java))
+        // Do not force-stop MediaSessionService while MediaController is releasing
+        // its binding. Clear the selected media through the app first, then allow
+        // ActivityScenario to release the controller normally.
+        val pendingEdit = preferences.edit()
+            .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+        pendingEdit.commit()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            scenario.onActivity { activity ->
+                val clearSelection = MainActivity::class.java
+                    .getDeclaredMethod("showChooseScreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }
+                clearSelection.invoke(activity, true)
+            }
+            await("cleanup clears the service media item") {
+                mediaItemCount(scenario) == 0
+            }
+        }
+
         instrumentation.waitForIdleSync()
         preferences.edit().clear().commit()
         File(targetContext.cacheDir, FIXTURE_NAME).delete()
