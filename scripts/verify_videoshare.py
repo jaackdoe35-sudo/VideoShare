@@ -93,10 +93,14 @@ def main() -> int:
             "Disconnected sessions trigger a bounded reconnection path")
     require("retryAfterControllerConnection" in activity and "retryCurrentVideo()" in activity,
             "Retry resumes after a successful service reconnection")
-    require("HandoffPolicy.isSecondTap" in activity and "handleStandbyTap()" in activity,
-            "Playback requires an explicit two-tap standby gesture")
-    require("schedulePlaybackIfArmed" not in activity and "handoffResumeElapsedMs" not in activity,
-            "Foreground return is not used as an automatic playback trigger")
+    require("schedulePlaybackIfArmed()" in activity and "handoffResumeElapsedMs" in activity,
+            "Foreground return schedules the pending playback handoff")
+    require("KEY_PENDING_START" in activity and "KEY_PENDING_START_AT" in activity,
+            "Pending handoff state is persisted across Activity lifecycle changes")
+    require("HandoffPolicy.remainingStartDelayMs" in activity and "HandoffPolicy.isPendingFresh" in activity,
+            "Foreground playback delay and stale pending handoffs are bounded")
+    require("override fun onPause()" in activity and "override fun onResume()" in activity,
+            "Activity lifecycle arms and resumes the handoff")
     require("putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)" in activity,
             "Activity records confirmed playback after the player reports isPlaying")
     require("player.isPlaying && player.playbackState != Player.STATE_ENDED" in service_source,
@@ -120,10 +124,10 @@ def main() -> int:
             "if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null" in service_source,
             "Only trusted controllers and Media3 crash recovery can obtain the session")
 
-    require("DOUBLE_TAP_WINDOW_MS = 500L" in policy,
-            "Explicit playback gesture has a bounded double-tap interval")
+    require("START_DELAY_MS = 3_000L" in policy and "MAX_PENDING_AGE_MS" in policy,
+            "Foreground handoff uses a three-second delay and expiry bound")
     require("@Test" in tests and tests.count("@Test") >= 6,
-            "Standby interaction timing has executable JUnit tests")
+            "Foreground handoff timing and expiry have executable JUnit tests")
     print("PASS: all VideoShare static checks completed")
     return 0
 
