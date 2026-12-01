@@ -88,7 +88,7 @@ class PlaybackService : MediaSessionService() {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
         val isSystemCrashRecovery =
-            controllerInfo.packageName == MediaSession.ControllerInfo.FALLBACK_PACKAGE_NAME
+            controllerInfo.packageName == FALLBACK_CONTROLLER_PACKAGE_NAME
         if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null
 
         if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
@@ -165,6 +165,7 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val SAVE_INTERVAL_MS = 1_000L
+        private const val FALLBACK_CONTROLLER_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
     }
 }
 
