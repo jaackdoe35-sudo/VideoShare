@@ -104,7 +104,7 @@ class MainActivity : Activity() {
                     .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                     .apply()
                 attachPlayerSurface()
-            } else {
+            } else if (controller?.playWhenReady != true) {
                 detachPlayerSurface()
             }
         }
