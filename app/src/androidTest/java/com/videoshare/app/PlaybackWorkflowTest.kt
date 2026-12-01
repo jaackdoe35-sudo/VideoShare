@@ -109,7 +109,7 @@ class PlaybackWorkflowTest {
             prepareSelectedVideo(scenario)
             await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
             scenario.onActivity { activity ->
-                assertEquals(View.VISIBLE, field(activity, "blackCover").visibility)
+                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
                 assertFalse((field(activity, "controller") as MediaController).isPlaying)
             }
 
