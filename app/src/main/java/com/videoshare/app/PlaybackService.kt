@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -82,11 +83,12 @@ class PlaybackService : MediaSessionService() {
         handler.postDelayed(persistState, SAVE_INTERVAL_MS)
     }
 
+    @OptIn(UnstableApi::class)
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
         val isSystemCrashRecovery =
-            controllerInfo.packageName == MediaSessionService.FALLBACK_PACKAGE_NAME
+            controllerInfo.packageName == MediaSession.ControllerInfo.FALLBACK_PACKAGE_NAME
         if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null
 
         if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
