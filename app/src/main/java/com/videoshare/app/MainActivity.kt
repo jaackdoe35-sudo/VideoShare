@@ -362,7 +362,12 @@ class MainActivity : Activity() {
         handler.removeCallbacks(startPlayback)
         handoffResumeElapsedMs = null
         val savedError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
-        if (HandoffPolicy.shouldArmPendingStart(videoPrepared, playbackStarted) && savedError.isNullOrBlank()) {
+        if (HandoffPolicy.shouldArmPendingStart(
+                videoPrepared = videoPrepared,
+                playbackStarted = playbackStarted,
+                startCommandIssued = startCommandIssued,
+                playbackRequested = controller?.playWhenReady == true
+            ) && savedError.isNullOrBlank()) {
             val alreadyPending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
             if (!alreadyPending || !HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
@@ -586,6 +591,9 @@ class MainActivity : Activity() {
 
     private fun detachPlayerSurface() {
         cancelFirstFrameWatchdog()
+        // A newly attached surface must render its own first frame. The previous
+        // surface's rendered-frame callback cannot be reused after detachment.
+        firstFrameRendered = false
         if (::playerView.isInitialized && playerView.player != null) playerView.player = null
     }
 
