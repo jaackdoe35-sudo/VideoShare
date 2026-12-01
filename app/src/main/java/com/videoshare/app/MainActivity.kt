@@ -127,9 +127,13 @@ class MainActivity : Activity() {
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
+            // Ignore a late renderer callback from a paused or detached surface.
+            // Only an actual frame rendered during active playback may uncover
+            // the video and satisfy the first-frame watchdog.
+            if (controller?.isPlaying != true || !playbackStarted) return
             firstFrameRendered = true
             cancelFirstFrameWatchdog()
-            if (controller?.isPlaying == true && ::blackCover.isInitialized) {
+            if (::blackCover.isInitialized) {
                 blackCover.visibility = View.GONE
             }
         }
