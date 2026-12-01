@@ -54,10 +54,31 @@ class MainActivity : Activity() {
     private var activityResumed = false
     private var activityStarted = false
     private var connectionAttempts = 0
-    private var handoffResumeElapsedMs: Long? = null
+    private var lastStandbyTapElapsedMs = 0L
+    private var startRequested = false
+    private var retryAfterControllerConnection = false
     private var playbackErrorDialog: AlertDialog? = null
     private var connectionErrorDialog: AlertDialog? = null
     private val retryControllerConnection = Runnable { if (activityStarted && controller == null && controllerFuture == null) connectPlaybackService() }
+
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(disconnectedController: MediaController) {
+            if (controller !== disconnectedController) return
+
+            disconnectedController.removeListener(playerListener)
+            controller = null
+            controllerFuture = null
+            playbackStarted = false
+            detachPlayerSurface()
+            if (videoPrepared && ::blackCover.isInitialized) {
+                blackCover.visibility = View.VISIBLE
+            }
+
+            if (activityStarted) {
+                scheduleControllerRetry(IllegalStateException("Playback session disconnected"))
+            }
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
@@ -69,14 +90,23 @@ class MainActivity : Activity() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 playbackStarted = true
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
+                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                    .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                    .apply()
                 attachPlayerSurface()
             }
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            startRequested = false
+            playbackStarted = false
             preferences.edit()
                 .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, error.errorCodeName)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                 .apply()
             if (activityResumed) showPlaybackErrorDialog(error.errorCodeName)
         }
@@ -84,42 +114,71 @@ class MainActivity : Activity() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady) {
                 playbackStarted = true
-                preferences.edit()
-                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-                    .remove(PlaybackStateStore.KEY_PENDING_START_AT)
-                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
-                    .apply()
-                handoffResumeElapsedMs = null
                 attachPlayerSurface()
             }
         }
     }
 
     private val startPlayback = Runnable {
-        val activeController = controller
+        if (!startRequested) return@Runnable
         val uri = selectedUri
-        if (
-            activityResumed && videoPrepared && !playbackStarted &&
-            activeController != null && uri != null && activeController.mediaItemCount > 0
-        ) {
-            val currentUri = activeController.currentMediaItem?.localConfiguration?.uri?.toString()
-            if (currentUri != uri.toString()) {
-                preferences.edit()
-                    .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "SELECTED_MEDIA_MISMATCH")
-                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                    .apply()
-                showPlaybackErrorDialog("SELECTED_MEDIA_MISMATCH")
-                return@Runnable
-            }
-            blackCover.visibility = View.VISIBLE
+        if (!activityResumed || !videoPrepared || uri == null) {
+            startRequested = false
+            return@Runnable
+        }
+        var activeController = controller
+        if (activeController != null && !activeController.isConnected) {
+            activeController.removeListener(playerListener)
+            activeController.removeListener(controllerListener)
+            controller = null
+            controllerFuture = null
+            activeController = null
+        }
+        if (activeController == null) {
+            connectPlaybackService()
+            return@Runnable
+        }
+        if (activeController.mediaItemCount <= 0) {
+            startRequested = false
+            showPlaybackErrorDialog("MEDIA_ITEM_NOT_READY")
+            return@Runnable
+        }
+
+        val currentUri = activeController.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (currentUri != uri.toString()) {
+            startRequested = false
             preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
-                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
-                .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "SELECTED_MEDIA_MISMATCH")
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .apply()
-            activeController.seekTo(0L)
-            activeController.play()
+            showPlaybackErrorDialog("SELECTED_MEDIA_MISMATCH")
+            return@Runnable
+        }
+
+        startRequested = false
+        playbackStarted = false
+        blackCover.visibility = View.VISIBLE
+        preferences.edit()
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+            .apply()
+        activeController.seekTo(0L)
+        activeController.play()
+    }
+
+    private fun handleStandbyTap() {
+        if (!activityResumed || !videoPrepared || playbackStarted) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (HandoffPolicy.isSecondTap(lastStandbyTapElapsedMs, now)) {
+            lastStandbyTapElapsedMs = 0L
+            startRequested = true
+            handler.removeCallbacks(startPlayback)
+            handler.postDelayed(startPlayback, HandoffPolicy.START_DELAY_MS)
+        } else {
+            lastStandbyTapElapsedMs = now
         }
     }
 
@@ -141,7 +200,10 @@ class MainActivity : Activity() {
         blackCover = View(this).apply {
             setBackgroundColor(Color.BLACK)
             visibility = View.GONE
-            isClickable = false
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Double-tap to start video playback"
+            setOnClickListener { handleStandbyTap() }
         }
         root.addView(blackCover, FrameLayout.LayoutParams(-1, -1))
         buildChooseScreen()
@@ -164,21 +226,17 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
-        if (preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) && handoffResumeElapsedMs == null) handoffResumeElapsedMs = SystemClock.elapsedRealtime()
-        if (videoPrepared) { enterImmersiveMode(); showSavedPlaybackErrorIfNeeded() }
-        schedulePlaybackIfArmed()
+        if (videoPrepared) {
+            enterImmersiveMode()
+            showSavedPlaybackErrorIfNeeded()
+        }
     }
 
     override fun onPause() {
         activityResumed = false
-        handoffResumeElapsedMs = null
         handler.removeCallbacks(startPlayback)
-        if (videoPrepared && !playbackStarted) {
-            preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
-                .apply()
-        }
+        startRequested = false
+        lastStandbyTapElapsedMs = 0L
         super.onPause()
     }
 
@@ -189,6 +247,7 @@ class MainActivity : Activity() {
         val future = controllerFuture
         controllerFuture = null
         controller?.removeListener(playerListener)
+        controller?.removeListener(controllerListener)
         controller = null
         detachPlayerSurface()
         if (future != null) MediaController.releaseFuture(future)
@@ -208,7 +267,17 @@ class MainActivity : Activity() {
                 connectionAttempts = 0
                 handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
-                restoreScreenFromSavedSelection(connectedController)
+                connectedController.addListener(controllerListener)
+                if (retryAfterControllerConnection) {
+                    retryAfterControllerConnection = false
+                    retryCurrentVideo()
+                } else {
+                    restoreScreenFromSavedSelection(connectedController)
+                    if (startRequested) {
+                        handler.removeCallbacks(startPlayback)
+                        handler.postDelayed(startPlayback, HandoffPolicy.START_DELAY_MS)
+                    }
+                }
             } catch (error: Exception) {
                 controllerFuture = null
                 try { MediaController.releaseFuture(future) } catch (_: Exception) { }
@@ -234,9 +303,11 @@ class MainActivity : Activity() {
             .setMessage("VideoShare could not connect to its playback service. Retry or choose a video again.")
             .setPositiveButton("Retry") { _, _ ->
                 connectionAttempts = 0
+                handler.removeCallbacks(retryControllerConnection)
                 connectPlaybackService()
             }
             .setNegativeButton("Choose video") { _, _ ->
+                retryAfterControllerConnection = false
                 showChooseScreen(clearStoredSelection = true)
             }
             .create().also { it.show() }
@@ -262,17 +333,29 @@ class MainActivity : Activity() {
 
     private fun retryCurrentVideo() {
         val uri = selectedUri ?: return
+        handler.removeCallbacks(startPlayback)
+        startRequested = false
         preferences.edit().remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L).apply()
         playbackStarted = false
         blackCover.visibility = View.VISIBLE
-        val active = controller
+        var active = controller
+        if (active != null && !active.isConnected) {
+            active.removeListener(playerListener)
+            active.removeListener(controllerListener)
+            controller = null
+            controllerFuture = null
+            active = null
+        }
         if (active == null) {
+            retryAfterControllerConnection = true
             connectionAttempts = 0
+            handler.removeCallbacks(retryControllerConnection)
             connectPlaybackService()
             return
         }
+        retryAfterControllerConnection = false
         active.setMediaItem(MediaItem.fromUri(uri))
         active.prepare()
         active.seekTo(0L)
@@ -318,7 +401,6 @@ class MainActivity : Activity() {
             attachPlayerSurface()
         } else {
             detachPlayerSurface()
-            schedulePlaybackIfArmed()
         }
     }
 
@@ -409,6 +491,8 @@ class MainActivity : Activity() {
 
     private fun prepareVideo(uri: Uri) {
         handler.removeCallbacks(startPlayback)
+        startRequested = false
+        lastStandbyTapElapsedMs = 0L
         detachPlayerSurface()
         blackCover.visibility = View.VISIBLE
         selectedUri = uri
@@ -434,6 +518,9 @@ class MainActivity : Activity() {
 
     private fun showChooseScreen(clearStoredSelection: Boolean) {
         handler.removeCallbacks(startPlayback)
+        startRequested = false
+        lastStandbyTapElapsedMs = 0L
+        retryAfterControllerConnection = false
         detachPlayerSurface()
         videoPrepared = false
         playbackStarted = false
@@ -458,26 +545,6 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
     }
 
-    private fun schedulePlaybackIfArmed() {
-        if (!preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)) return
-
-        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-        if (!HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
-            preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
-                .apply()
-            return
-        }
-
-        if (activityResumed && videoPrepared && !playbackStarted && controller != null) {
-            if (handoffResumeElapsedMs == null) handoffResumeElapsedMs = SystemClock.elapsedRealtime()
-            val remaining = HandoffPolicy.remainingStartDelayMs(handoffResumeElapsedMs!!, SystemClock.elapsedRealtime())
-            handler.removeCallbacks(startPlayback)
-            handler.postDelayed(startPlayback, remaining)
-        }
-    }
-
     @Suppress("DEPRECATION")
     private fun enterImmersiveMode() {
         window.decorView.systemUiVisibility =
@@ -494,6 +561,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
+        startRequested = false
         playbackErrorDialog?.dismiss()
         connectionErrorDialog?.dismiss()
         super.onDestroy()
