@@ -60,7 +60,11 @@ class MainActivity : Activity() {
     private var retryAfterControllerConnection = false
     private var playbackErrorDialog: AlertDialog? = null
     private var connectionErrorDialog: AlertDialog? = null
-    private val retryControllerConnection = Runnable { if (activityStarted && controller == null && controllerFuture == null) connectPlaybackService() }
+    private val retryControllerConnection = Runnable {
+        if (activityStarted && controller == null && controllerFuture == null) {
+            connectPlaybackService()
+        }
+    }
 
     private val controllerListener = object : MediaController.Listener {
         override fun onDisconnected(disconnectedController: MediaController) {
@@ -93,6 +97,12 @@ class MainActivity : Activity() {
             }
         }
 
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY && controller?.isPlaying == true) {
+                attachPlayerSurface()
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playbackStarted = isPlaying
             preferences.edit()
@@ -105,6 +115,7 @@ class MainActivity : Activity() {
                 attachPlayerSurface()
                 if (firstFrameRendered) blackCover.visibility = View.GONE
             } else if (controller?.playWhenReady != true) {
+                startCommandIssued = false
                 detachPlayerSurface()
             }
         }
@@ -151,7 +162,11 @@ class MainActivity : Activity() {
             return@Runnable
         }
 
-        val uri = selectedUri ?: return@Runnable
+        val uri = selectedUri ?: run {
+            clearPendingPlaybackStart()
+            handoffResumeElapsedMs = null
+            return@Runnable
+        }
         var activeController = controller
         if (activeController != null && !activeController.isConnected) {
             activeController.removeListener(playerListener)
@@ -170,7 +185,7 @@ class MainActivity : Activity() {
         val currentUri = activeController.currentMediaItem
             ?.localConfiguration?.uri?.toString()
         try {
-            if (activeController.mediaItemCount <= 0 || currentUri != uri.toString()) {
+                if (activeController.mediaItemCount <= 0 || currentUri != uri.toString()) {
                 activeController.setMediaItem(MediaItem.fromUri(uri))
                 activeController.prepare()
             }
@@ -279,10 +294,14 @@ class MainActivity : Activity() {
         handler.removeCallbacks(startPlayback)
         handoffResumeElapsedMs = null
         if (HandoffPolicy.shouldArmPendingStart(videoPrepared, playbackStarted)) {
-            preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
-                .apply()
+            val alreadyPending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
+            if (!alreadyPending || !HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+                    .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
+                    .apply()
+            }
         }
         super.onPause()
     }
@@ -317,7 +336,7 @@ class MainActivity : Activity() {
                 connectionAttempts = 0
                 handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
-                if (retryAfterControllerConnection) {
+                    if (retryAfterControllerConnection) {
                     retryAfterControllerConnection = false
                     retryCurrentVideo()
                 } else {
