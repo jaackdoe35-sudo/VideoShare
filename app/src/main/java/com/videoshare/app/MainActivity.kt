@@ -24,9 +24,13 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
 
 /**
- * Minimal screen for the WhatsApp single-app-sharing workflow.
- * Playback itself is owned by PlaybackService so Activity recreation does
- * not release the decoder or stop an active playback session.
+ * Minimal display and WhatsApp single-app-sharing handoff.
+ *
+ * Playback is owned by PlaybackService. The video output is intentionally not
+ * attached while the selected item is merely prepared: Media3 can render the
+ * start-of-stream frame while paused. Attaching the output only after
+ * playWhenReady becomes true keeps that frame behind the black standby cover
+ * until the first frame for the active playback surface has rendered.
  */
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -47,15 +51,27 @@ class MainActivity : Activity() {
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
-            if (::blackCover.isInitialized) blackCover.visibility = View.GONE
+            if (playbackStarted && ::blackCover.isInitialized) {
+                blackCover.visibility = View.GONE
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) playbackStarted = true
+            if (isPlaying) {
+                playbackStarted = true
+                attachPlayerSurface()
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (playWhenReady) playbackStarted = true
+            if (playWhenReady) {
+                playbackStarted = true
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
+                    .apply()
+                attachPlayerSurface()
+            }
         }
     }
 
@@ -63,14 +79,10 @@ class MainActivity : Activity() {
         val activeController = controller
         val uri = selectedUri
         if (
-            activityResumed &&
-            videoPrepared &&
-            !playbackStarted &&
-            activeController != null &&
-            uri != null &&
-            activeController.mediaItemCount > 0
+            activityResumed && videoPrepared && !playbackStarted &&
+            activeController != null && uri != null && activeController.mediaItemCount > 0
         ) {
-            playbackStarted = true
+            blackCover.visibility = View.VISIBLE
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
@@ -84,10 +96,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(root)
-
         playerView = PlayerView(this).apply {
             useController = false
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -98,27 +108,21 @@ class MainActivity : Activity() {
             isFocusable = false
         }
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
-
         blackCover = View(this).apply {
             setBackgroundColor(Color.BLACK)
             visibility = View.GONE
             isClickable = false
         }
         root.addView(blackCover, FrameLayout.LayoutParams(-1, -1))
-
         buildChooseScreen()
-
-        val savedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-        selectedUri = savedUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+        selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         videoPrepared = selectedUri != null
-
         if (videoPrepared) {
             blackCover.visibility = View.VISIBLE
             choosePanel.visibility = View.GONE
             enterImmersiveMode()
-        } else {
-            showChooseScreen(clearStoredSelection = false)
-        }
+        } else showChooseScreen(clearStoredSelection = false)
     }
 
     override fun onStart() {
@@ -136,14 +140,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         activityResumed = false
         handler.removeCallbacks(startPlayback)
-
-        // Returning from WhatsApp's app-sharing flow is the public lifecycle
-        // signal available to the selected app. Android does not identify the
-        // calling/share-host app in this callback.
         if (videoPrepared && !playbackStarted) {
-            preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                .apply()
+            preferences.edit().putBoolean(PlaybackStateStore.KEY_PENDING_START, true).apply()
         }
         super.onPause()
     }
@@ -154,14 +152,13 @@ class MainActivity : Activity() {
         controllerFuture = null
         controller?.removeListener(playerListener)
         controller = null
-        playerView.player = null
+        detachPlayerSurface()
         if (future != null) MediaController.releaseFuture(future)
         super.onStop()
     }
 
     private fun connectPlaybackService() {
         if (controllerFuture != null || controller != null) return
-
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         controllerFuture = future
@@ -171,64 +168,62 @@ class MainActivity : Activity() {
                 val connectedController = future.get()
                 controller = connectedController
                 connectedController.addListener(playerListener)
-                playerView.player = connectedController
-                // If the service recovered an already-playing session before
-                // this Activity reattached, the first-frame callback may have
-                // occurred while no Activity listener was registered. PlayerView
-                // keeps its own black shutter until a frame is available.
-                if (
-                    connectedController.isPlaying &&
-                    connectedController.playbackState == Player.STATE_READY
-                ) {
-                    blackCover.visibility = View.GONE
-                }
                 restoreScreenFromSavedSelection(connectedController)
             } catch (_: Exception) {
                 // Keep the selected-video screen black if the service cannot
-                // connect. A later Activity start will attempt the connection again.
+                // connect. A later Activity start will retry the connection.
             }
         }, mainExecutor)
     }
 
     private fun restoreScreenFromSavedSelection(activeController: MediaController) {
-        val savedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-        val uri = savedUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
-
+        val uri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         if (uri == null) {
             selectedUri = null
             videoPrepared = false
             playbackStarted = false
+            detachPlayerSurface()
             activeController.pause()
             activeController.clearMediaItems()
             showChooseScreen(clearStoredSelection = false)
             return
         }
-
         selectedUri = uri
         videoPrepared = true
         blackCover.visibility = View.VISIBLE
         choosePanel.visibility = View.GONE
         enterImmersiveMode()
-
-        val currentUri = activeController.currentMediaItem
-            ?.localConfiguration
-            ?.uri
-            ?.toString()
-
+        val currentUri = activeController.currentMediaItem?.localConfiguration?.uri?.toString()
         if (currentUri != uri.toString()) {
+            playbackStarted = false
+            detachPlayerSurface()
+            activeController.pause()
             activeController.setMediaItem(MediaItem.fromUri(uri))
             activeController.prepare()
             activeController.pause()
         }
-
         playbackStarted = activeController.playWhenReady
         if (playbackStarted) {
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
                 .apply()
+            attachPlayerSurface()
         } else {
+            detachPlayerSurface()
             schedulePlaybackIfArmed()
         }
+    }
+
+    private fun attachPlayerSurface() {
+        val activeController = controller ?: return
+        if (!playbackStarted || !activeController.playWhenReady) return
+        if (playerView.player !== activeController) playerView.player = activeController
+    }
+
+    private fun detachPlayerSurface() {
+        if (::playerView.isInitialized && playerView.player != null) playerView.player = null
     }
 
     private fun buildChooseScreen() {
@@ -238,7 +233,6 @@ class MainActivity : Activity() {
             setPadding(32, 32, 32, 32)
             setBackgroundColor(Color.BLACK)
         }
-
         val chooseButton = Button(this).apply {
             text = "Choose video"
             setOnClickListener { chooseVideo() }
@@ -260,47 +254,45 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_VIDEO || resultCode != RESULT_OK) return
-
         val uri = data?.data ?: return
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
-            // Temporary URI access may still be valid for the current process.
+            // Some providers grant only temporary access; durable restart recovery
+            // is not guaranteed for those providers.
         }
         prepareVideo(uri)
     }
 
     private fun prepareVideo(uri: Uri) {
         handler.removeCallbacks(startPlayback)
+        detachPlayerSurface()
+        blackCover.visibility = View.VISIBLE
         selectedUri = uri
         videoPrepared = true
         playbackStarted = false
-
         preferences.edit()
             .putString(PlaybackStateStore.KEY_VIDEO_URI, uri.toString())
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             .apply()
-
         controller?.let { activeController ->
             activeController.pause()
             activeController.setMediaItem(MediaItem.fromUri(uri))
             activeController.prepare()
             activeController.pause()
         }
-
-        blackCover.visibility = View.VISIBLE
         choosePanel.visibility = View.GONE
         enterImmersiveMode()
     }
 
     private fun showChooseScreen(clearStoredSelection: Boolean) {
         handler.removeCallbacks(startPlayback)
+        detachPlayerSurface()
         videoPrepared = false
         playbackStarted = false
         selectedUri = null
-
         if (clearStoredSelection) {
             preferences.edit()
                 .remove(PlaybackStateStore.KEY_VIDEO_URI)
@@ -311,7 +303,6 @@ class MainActivity : Activity() {
             controller?.pause()
             controller?.clearMediaItems()
         }
-
         blackCover.visibility = View.GONE
         choosePanel.visibility = View.VISIBLE
         @Suppress("DEPRECATION")
@@ -320,10 +311,7 @@ class MainActivity : Activity() {
 
     private fun schedulePlaybackIfArmed() {
         if (
-            activityResumed &&
-            videoPrepared &&
-            !playbackStarted &&
-            controller != null &&
+            activityResumed && videoPrepared && !playbackStarted && controller != null &&
             preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
         ) {
             handler.removeCallbacks(startPlayback)
@@ -334,21 +322,14 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun enterImmersiveMode() {
         window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
     }
 
     @Deprecated("Use the system back dispatcher when migrating to AndroidX")
     override fun onBackPressed() {
-        if (videoPrepared) {
-            showChooseScreen(clearStoredSelection = true)
-        } else {
-            super.onBackPressed()
-        }
+        if (videoPrepared) showChooseScreen(clearStoredSelection = true) else super.onBackPressed()
     }
 
     override fun onDestroy() {
