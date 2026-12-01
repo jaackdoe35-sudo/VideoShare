@@ -73,6 +73,14 @@ class MainActivity : Activity() {
             }
         }
 
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            preferences.edit()
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, error.errorCodeName)
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .apply()
+            if (activityResumed) showPlaybackErrorDialog(error.errorCodeName)
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady) {
                 playbackStarted = true
