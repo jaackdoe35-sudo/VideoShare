@@ -203,7 +203,7 @@ class MainActivity : Activity() {
         val currentUri = activeController.currentMediaItem
             ?.localConfiguration?.uri?.toString()
         try {
-                if (activeController.mediaItemCount <= 0 || currentUri != uri.toString()) {
+            if (activeController.mediaItemCount <= 0 || currentUri != uri.toString()) {
                 activeController.setMediaItem(MediaItem.fromUri(uri))
                 activeController.prepare()
             }
@@ -331,6 +331,7 @@ class MainActivity : Activity() {
         activityStarted = false
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
+        handler.removeCallbacks(playbackStartWatchdog)
         val future = controllerFuture
         controllerFuture = null
         controller?.removeListener(playerListener)
@@ -357,7 +358,7 @@ class MainActivity : Activity() {
                 connectionAttempts = 0
                 handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
-                    if (retryAfterControllerConnection) {
+                if (retryAfterControllerConnection) {
                     retryAfterControllerConnection = false
                     retryCurrentVideo()
                 } else {
@@ -451,6 +452,9 @@ class MainActivity : Activity() {
         active.prepare()
         active.seekTo(0L)
         active.play()
+        startCommandIssued = true
+        handler.removeCallbacks(playbackStartWatchdog)
+        handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
     }
 
     private fun restoreScreenFromSavedSelection(activeController: MediaController) {
