@@ -1,6 +1,6 @@
 # VideoShare
 
-VideoShare is a minimal Android video player designed for WhatsApp's **Share one app** screen-sharing flow.
+VideoShare is a minimal Android video player intended to be used as the selected app in WhatsApp's **Share one app** screen-sharing flow.
 
 ## Intended workflow
 
@@ -8,12 +8,12 @@ VideoShare is a minimal Android video player designed for WhatsApp's **Share one
 2. VideoShare prepares the selected file but keeps playback paused behind a completely black, full-screen cover.
 3. Start or join a WhatsApp video call.
 4. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
-5. Android brings VideoShare to the foreground as the selected app. VideoShare uses that foreground return as the available handoff signal.
-6. After three seconds, VideoShare starts the selected video from the beginning.
+5. When VideoShare appears on screen, deliberately double-tap the black standby screen.
+6. After three seconds, VideoShare requests playback from the beginning.
 7. The black cover is removed only after Media3 reports that the first video frame has rendered.
 8. Playback continues full-screen and loops continuously.
 
-The playback view has no player controls, titles, buttons, timers, labels, branding, or simulated call interface.
+**Important:** Android does not tell VideoShare which app caused it to return to the foreground. A foreground return alone cannot prove WhatsApp selected VideoShare. To prevent unrelated app switches from starting a video, playback now requires the explicit double-tap gesture. The display remains black and has no visible player controls.
 
 To select another video, use Android Back to return to the single **Choose video** action.
 
@@ -37,7 +37,7 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 
 - The phone owner starts and manages the WhatsApp call and chooses VideoShare in WhatsApp's app-sharing picker.
 - VideoShare does not call WhatsApp, operate WhatsApp's controls, or inspect WhatsApp's private sharing state.
-- Android's foreground transition is a proxy for selection; it is not direct proof that WhatsApp's screen-share session is active.
+- Android does not expose a reliable callback identifying the app that caused a foreground return. VideoShare therefore does not infer WhatsApp selection from lifecycle events.
 - The receiving participant's view must be verified on a second device.
 - VideoShare does not bypass Android screen-capture consent or privacy indicators.
 
