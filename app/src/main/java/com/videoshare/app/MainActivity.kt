@@ -182,7 +182,7 @@ class MainActivity : Activity() {
     }
 
     private fun handleStandbyTap() {
-        if (!activityResumed || !videoPrepared || playbackStarted) return
+        if (!activityResumed || !videoPrepared || playbackStarted || startRequested) return
 
         val now = SystemClock.elapsedRealtime()
         if (HandoffPolicy.isSecondTap(lastStandbyTapElapsedMs, now)) {
