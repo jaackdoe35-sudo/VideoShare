@@ -114,7 +114,10 @@ class PlaybackService : MediaSessionService() {
             )
         ) return null
 
-        if (isMediaButtonFallback && resumeAfterServiceRecovery && !recoveryPlayScheduled) {
+        // Any authorized controller can be the first client after Android
+        // recreates the service. Resume only when the durable state said playback
+        // was active and no delayed foreground handoff was pending.
+        if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
             recoveryPlayScheduled = true
             handler.post {
                 if (::player.isInitialized && player.mediaItemCount > 0) {
