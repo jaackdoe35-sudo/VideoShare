@@ -24,7 +24,6 @@ import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
 
-@OptIn(UnstableApi::class)
 /**
  * Minimal display and WhatsApp single-app-sharing handoff.
  *
@@ -34,6 +33,7 @@ import java.util.concurrent.Executor
  * playWhenReady becomes true keeps that frame behind the black standby cover
  * until the first frame for the active playback surface has rendered.
  */
+@OptIn(UnstableApi::class)
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
