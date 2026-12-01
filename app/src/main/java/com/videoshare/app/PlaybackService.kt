@@ -1,0 +1,155 @@
+package com.videoshare.app
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+
+/**
+ * Owns the video player independently of MainActivity.
+ *
+ * MediaSessionService promotes active playback to a mediaPlayback foreground
+ * service and provides sticky service recovery. Playback state is periodically
+ * persisted so a system restart can reconstruct the selected video and resume
+ * near the last saved position.
+ */
+class PlaybackService : MediaSessionService() {
+    private lateinit var player: ExoPlayer
+    private lateinit var mediaSession: MediaSession
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val preferences by lazy { PlaybackStateStore.preferences(this) }
+
+    private var resumeAfterServiceRecovery = false
+    private var recoveryPlayScheduled = false
+
+    private val persistState = object : Runnable {
+        override fun run() {
+            persistPlaybackState()
+            handler.postDelayed(this, SAVE_INTERVAL_MS)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+
+        player = ExoPlayer.Builder(this).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = false
+        }
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                persistPlaybackState()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                persistPlaybackState()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                persistPlaybackState()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                persistPlaybackState()
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                    .apply()
+            }
+        })
+
+        mediaSession = MediaSession.Builder(this, player).build()
+        restoreSavedMedia()
+        handler.postDelayed(persistState, SAVE_INTERVAL_MS)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession {
+        if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
+            recoveryPlayScheduled = true
+            handler.post {
+                if (::player.isInitialized && player.mediaItemCount > 0) {
+                    player.play()
+                }
+                resumeAfterServiceRecovery = false
+                recoveryPlayScheduled = false
+            }
+        }
+        return mediaSession
+    }
+
+    private fun restoreSavedMedia() {
+        val savedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            ?.takeIf { it.isNotBlank() } ?: return
+
+        val position = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+            .coerceAtLeast(0L)
+        resumeAfterServiceRecovery =
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(savedUri)))
+        player.prepare()
+        if (position > 0L) player.seekTo(position)
+    }
+
+    private fun persistPlaybackState() {
+        if (!::player.isInitialized) return
+
+        val currentItem = player.currentMediaItem
+        if (currentItem == null) {
+            preferences.edit()
+                .remove(PlaybackStateStore.KEY_VIDEO_URI)
+                .remove(PlaybackStateStore.KEY_POSITION_MS)
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .apply()
+            return
+        }
+
+        val edit = preferences.edit()
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, player.currentPosition.coerceAtLeast(0L))
+            .putBoolean(
+                PlaybackStateStore.KEY_WAS_PLAYING,
+                player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            )
+
+        currentItem.localConfiguration?.uri?.toString()?.let {
+            edit.putString(PlaybackStateStore.KEY_VIDEO_URI, it)
+        }
+        edit.apply()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(persistState)
+        persistPlaybackState()
+        mediaSession.release()
+        player.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val SAVE_INTERVAL_MS = 1_000L
+    }
+}
+
+/** Shared preference keys used by the Activity and playback service. */
+internal object PlaybackStateStore {
+    const val PREFS = "videoshare"
+    const val KEY_VIDEO_URI = "selected_video_uri"
+    const val KEY_POSITION_MS = "playback_position_ms"
+    const val KEY_WAS_PLAYING = "playback_was_active"
+    const val KEY_PENDING_START = "pending_delayed_start"
+
+    fun preferences(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}

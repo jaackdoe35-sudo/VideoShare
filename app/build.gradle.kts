@@ -11,8 +11,8 @@ android {
         applicationId = "com.videoshare.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1"
+        versionCode = 22
+        versionName = "2.2"
     }
 
     buildTypes {
@@ -29,4 +29,5 @@ kotlin {
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.10.0")
     implementation("androidx.media3:media3-ui:1.10.0")
+    implementation("androidx.media3:media3-session:1.10.0")
 }
