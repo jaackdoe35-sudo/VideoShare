@@ -85,7 +85,9 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
-        if (!controllerInfo.isTrusted) return null
+        val isSystemCrashRecovery =
+            controllerInfo.packageName == MediaSessionService.FALLBACK_PACKAGE_NAME
+        if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null
 
         if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
             recoveryPlayScheduled = true
