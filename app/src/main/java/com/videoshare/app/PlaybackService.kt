@@ -64,9 +64,16 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // Stop retrying a source that cannot currently be read/decoded.
+                // Keep the selected URI so the user can reselect the file.
+                player.pause()
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                     .apply()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                persistPlaybackState()
             }
         })
 
@@ -116,8 +123,18 @@ class PlaybackService : MediaSessionService() {
             return
         }
 
+        // A restored player can temporarily report position zero while its
+        // asynchronous prepare/seek is still buffering. Preserve the previous
+        // durable checkpoint rather than overwriting it with that transient 0.
+        val currentPosition = player.currentPosition.coerceAtLeast(0L)
+        val previousPosition = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+            .coerceAtLeast(0L)
+        val positionToPersist = if (
+            player.playbackState == Player.STATE_BUFFERING && currentPosition == 0L
+        ) previousPosition else currentPosition
+
         val edit = preferences.edit()
-            .putLong(PlaybackStateStore.KEY_POSITION_MS, player.currentPosition.coerceAtLeast(0L))
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, positionToPersist)
             .putBoolean(
                 PlaybackStateStore.KEY_WAS_PLAYING,
                 player.playWhenReady && player.playbackState != Player.STATE_ENDED

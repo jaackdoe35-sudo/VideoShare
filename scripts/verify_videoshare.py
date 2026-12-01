@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Static configuration checks for VideoShare's WhatsApp app-sharing player."""
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"FAIL: {message}")
+    print(f"PASS: {message}")
+
+
+def main() -> int:
+    manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+    permissions = {
+        node.attrib.get(ANDROID + "name")
+        for node in manifest.findall("uses-permission")
+    }
+    application = manifest.find("application")
+    require(application is not None, "Manifest contains an application element")
+    service = next(
+        (node for node in application.findall("service")
+         if node.attrib.get(ANDROID + "name") == ".PlaybackService"),
+        None,
+    )
+    require(service is not None, "PlaybackService is declared")
+    require(service.attrib.get(ANDROID + "foregroundServiceType") == "mediaPlayback",
+            "PlaybackService declares mediaPlayback foreground-service type")
+    actions = {
+        action.attrib.get(ANDROID + "name")
+        for item in service.findall("intent-filter")
+        for action in item.findall("action")
+    }
+    require("androidx.media3.session.MediaSessionService" in actions,
+            "PlaybackService registers the MediaSessionService action")
+    require("android.permission.FOREGROUND_SERVICE" in permissions,
+            "FOREGROUND_SERVICE permission is declared")
+    require("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" in permissions,
+            "FOREGROUND_SERVICE_MEDIA_PLAYBACK permission is declared")
+
+    gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    activity = (ROOT / "app/src/main/java/com/videoshare/app/MainActivity.kt").read_text(encoding="utf-8")
+    service_source = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackService.kt").read_text(encoding="utf-8")
+    require("androidx.media3:media3-session:1.10.0" in gradle,
+            "Media3 session dependency is declared")
+    require("MediaController" in activity and "SessionToken" in activity,
+            "Activity connects to the playback MediaSession")
+    require("START_DELAY_MS = 3_000L" in activity,
+            "Three-second delayed handoff is configured")
+    require("KEY_PENDING_START" in activity and "onPause()" in activity and "onResume()" in activity,
+            "Handoff state is persisted across Activity lifecycle transitions")
+    require("class PlaybackService : MediaSessionService()" in service_source,
+            "PlaybackService extends MediaSessionService")
+    require("Player.REPEAT_MODE_ONE" in service_source,
+            "Playback is configured to loop one selected video")
+    require("SAVE_INTERVAL_MS = 1_000L" in service_source,
+            "Playback state is checkpointed every second")
+    require("KEY_POSITION_MS" in service_source and "KEY_WAS_PLAYING" in service_source,
+            "Playback position and play state are persisted")
+    require("resumeAfterServiceRecovery" in service_source and "player.play()" in service_source,
+            "Service recovery attempts to resume active playback")
+    print("PASS: all VideoShare static checks completed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

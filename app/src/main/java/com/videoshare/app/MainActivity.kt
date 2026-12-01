@@ -170,8 +170,18 @@ class MainActivity : Activity() {
             try {
                 val connectedController = future.get()
                 controller = connectedController
-                playerView.player = connectedController
                 connectedController.addListener(playerListener)
+                playerView.player = connectedController
+                // If the service recovered an already-playing session before
+                // this Activity reattached, the first-frame callback may have
+                // occurred while no Activity listener was registered. PlayerView
+                // keeps its own black shutter until a frame is available.
+                if (
+                    connectedController.isPlaying &&
+                    connectedController.playbackState == Player.STATE_READY
+                ) {
+                    blackCover.visibility = View.GONE
+                }
                 restoreScreenFromSavedSelection(connectedController)
             } catch (_: Exception) {
                 // Keep the selected-video screen black if the service cannot

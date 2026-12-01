@@ -1,88 +1,58 @@
 # VideoShare
 
-## Purpose
+VideoShare is a minimal Android video player designed for WhatsApp's **Share one app** screen-sharing flow.
 
-VideoShare is a simple Android video player made for one specific task: **play a video selected by the phone owner so that the video can be shown to another person through WhatsApp screen sharing.**
+## Intended workflow
 
-The app is not intended to be a general-purpose media centre, video editor, call interface, or AI creation suite. Its job is to prepare one selected video, present it without distractions, and start playback automatically at the right point in the WhatsApp sharing workflow.
+1. Open VideoShare and choose a local video.
+2. VideoShare prepares the selected file but keeps playback paused behind a completely black, full-screen cover.
+3. Start or join a WhatsApp video call.
+4. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
+5. Android brings VideoShare to the foreground as the selected app. VideoShare uses that foreground return as the available handoff signal.
+6. After three seconds, VideoShare starts the selected video from the beginning.
+7. The black cover is removed only after Media3 reports that the first video frame has rendered.
+8. Playback continues full-screen and loops continuously.
 
-## The experience VideoShare must provide
+The playback view has no player controls, titles, buttons, timers, labels, branding, or simulated call interface.
 
-### 1. Select a video
+To select another video, use Android Back to return to the single **Choose video** action.
 
-When VideoShare opens and no video has been selected, the only app interface should be a single **Choose video** action. The user selects a video available on the Android device through the system file picker.
+## Playback architecture and interruption resistance
 
-### 2. Prepare a completely blank screen
+- `MainActivity` owns only the display surface and the video-selection/handoff flow.
+- `PlaybackService` owns ExoPlayer and a Media3 `MediaSession`. Playback is therefore not tied to the Activity instance.
+- Media3 promotes the service to a foreground media-playback service while playback is active and supplies the media-session notification.
+- Media3's default `onTaskRemoved` behavior keeps an ongoing foreground playback session running when the app is dismissed from Recents.
+- The service records the selected URI, playback position and play state approximately once per second.
+- When Android restarts the media service after an eligible process crash, the service reconstructs the media item and attempts to resume from the saved position.
+- The Activity reconnects to the existing media session after recreation rather than creating a second player.
 
-As soon as a video has been selected, VideoShare prepares it and displays a full-screen black screen.
+This improves resilience against Activity recreation, ordinary service/process interruption and accidental removal from Recents. It cannot prevent every Xiaomi/Android force-stop, explicit Stop action, severe resource-pressure kill, decoder failure, storage removal or OS shutdown. A recovery attempt may cause a short interruption.
 
-While waiting:
-- The display must be entirely black.
-- No buttons, playback controls, menus, titles, logos, timers, status messages, call graphics, or other app interface elements should appear over the video area.
-- The video must remain paused.
-- The black screen must remain in place until the video is actually ready to show its first frame.
+## Xiaomi / HyperOS setup
 
-The black screen is intentional. It gives the WhatsApp share a clean starting image instead of exposing the file picker, player controls, or an unwanted frame from the video.
+Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS background settings guide](docs/XIAOMI_HYPEROS_SETUP.md).
 
-### 3. Start the WhatsApp screen-sharing session
+## Android and WhatsApp boundaries
 
-The user switches to WhatsApp, starts or joins a call, and starts WhatsApp's **Share screen** function.
+- The phone owner starts and manages the WhatsApp call and chooses VideoShare in WhatsApp's app-sharing picker.
+- VideoShare does not call WhatsApp, operate WhatsApp's controls, or inspect WhatsApp's private sharing state.
+- Android's foreground transition is a proxy for selection; it is not direct proof that WhatsApp's screen-share session is active.
+- The receiving participant's view must be verified on a second device.
+- VideoShare does not bypass Android screen-capture consent or privacy indicators.
 
-VideoShare does not start the call or operate WhatsApp's controls. The user remains in control of the WhatsApp call and sharing session.
+## Verification
 
-### 4. Return to VideoShare and start automatically
+A successful APK build proves packaging and manifest configuration, not end-to-end screen-sharing behavior. Use the [device acceptance test plan](docs/DEVICE_ACCEPTANCE_TESTS.md).
 
-After screen sharing has been started, the user returns to VideoShare. Returning VideoShare to the foreground is the playback trigger.
+The automated source checks run before the APK build:
 
-VideoShare then:
-1. Keeps the display black for a **three-second delay**.
-2. Starts the selected video automatically from the beginning.
-3. Removes the black standby cover only when the first video frame has been rendered.
-4. Plays the video full-screen, without app controls or decorative overlays.
-5. Repeats the video continuously until the user leaves or stops the app.
+```bash
+python3 scripts/verify_videoshare.py
+```
 
-The intended result is that the person watching the WhatsApp screen share first sees a blank black screen, followed by the selected video after the short delay.
+The Android APK is built with JDK 17, Android SDK 36, Build Tools 36.0.0 and Gradle 8.11.1.
 
-### 5. Choose another video
+## Release status
 
-The Android Back action returns the app to its initial selection screen. The user can then choose a different video and repeat the same process.
-
-## Core requirements and acceptance criteria
-
-A working release must demonstrate all of the following on the target Android phone:
-
-- A video can be selected from the device using Android's file picker.
-- After selection, the player is prepared but does not start playing.
-- The player screen is completely black before the delayed start.
-- The playback screen contains no visible app interface or controls.
-- Starting WhatsApp screen sharing and returning to VideoShare triggers the three-second delay.
-- Playback begins automatically from the beginning after the delay.
-- The black screen remains visible until the first video frame is ready.
-- The video is visible in the WhatsApp screen share.
-- Playback continues smoothly and loops without requiring another tap.
-- The user can return to video selection and choose a different file.
-
-A successful APK build alone does not prove these behaviours. They must be checked during an actual WhatsApp call and screen-sharing session on the target phone.
-
-## What VideoShare does not do
-
-VideoShare is deliberately limited in scope. It does not:
-- Create, answer, or manage WhatsApp calls.
-- Control WhatsApp's microphone, camera, speaker, or call interface.
-- Pretend to be WhatsApp or display a fake call interface.
-- Modify WhatsApp or bypass Android's screen-capture consent, privacy indicators, or app restrictions.
-- Guarantee that WhatsApp or every Android device exposes the same screen-sharing options.
-- Edit the selected video or generate new video content.
-- Add watermarks, captions, playback buttons, or branding over the shared video.
-
-## Android screen-sharing limitation
-
-WhatsApp and Android control the screen-sharing session. VideoShare cannot directly read the exact moment WhatsApp starts sharing. The current implementation therefore uses VideoShare returning to the foreground as the trigger for the three-second delay.
-
-The intended order is: **start screen sharing in WhatsApp, then return to VideoShare.** Android version, device manufacturer, WhatsApp version, and the selected sharing mode can affect how the app moves between the foreground and background. If VideoShare is not returned to the foreground, its delayed-start trigger cannot run. This is why the full workflow must be tested on the actual phone.
-
-## Build and release status
-
-The repository contains a GitHub Actions workflow for building and checking a debug APK. A successful build verifies that an APK was produced and packaged; it does not verify WhatsApp capture, the black-screen delay, playback smoothness, or looping.
-
-Those user-visible behaviours remain release acceptance tests and must be confirmed on a real Android device before the app is considered ready.
+The implementation is under review in Draft PR #5. APK compilation, Xiaomi-specific lifecycle behavior, real WhatsApp sharing, remote recipient playback and long-duration stability must pass device testing before release.
