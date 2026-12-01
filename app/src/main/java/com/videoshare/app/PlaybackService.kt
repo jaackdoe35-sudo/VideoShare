@@ -95,15 +95,15 @@ class PlaybackService : MediaSessionService() {
         handler.postDelayed(persistState, SAVE_INTERVAL_MS)
     }
 
-        override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        // The service is exported for Android's trusted media controls. Do not
+            override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+            // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
         // The fallback package name is also the legacy MediaSessionService interface
         // name, so require Media3's explicit media-button fallback hint as well.
         val controllerInfoType = controllerInfo.connectionHints.getString(
             MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
         )
-        val isSystemCrashRecovery = SessionAccessPolicy.isMediaButtonFallback(
+        val isMediaButtonFallback = SessionAccessPolicy.isMediaButtonFallback(
             controllerInfo.packageName,
             controllerInfoType
         )
@@ -212,7 +212,7 @@ class PlaybackService : MediaSessionService() {
     }
 }
 
-/** Restricts the exported MediaSessionService to trusted clients and real crash recovery. */
+/** Restricts the exported MediaSessionService to trusted clients and Media3's media-button fallback. */
 internal object SessionAccessPolicy {
     private const val FALLBACK_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
     private const val MEDIA_BUTTON_FALLBACK_TYPE = "android.intent.action.MEDIA_BUTTON"
@@ -224,7 +224,7 @@ internal object SessionAccessPolicy {
         isTrusted: Boolean,
         packageName: String,
         controllerInfoType: String?
-    ): Boolean = isTrusted || isCrashRecovery(packageName, controllerInfoType)
+    ): Boolean = isTrusted || isMediaButtonFallback(packageName, controllerInfoType)
 }
 
 /** Shared preference keys used by the Activity and playback service. */
