@@ -1,54 +1,33 @@
 package com.videoshare.app
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandoffPolicyTest {
-    @Test fun acceptsFreshPendingHandoff() {
-        val now = 1_000_000L
-        assertTrue(HandoffPolicy.isPendingFresh(now, now))
-        assertTrue(HandoffPolicy.isPendingFresh(now, now + 3_000L))
+    @Test fun acceptsSecondTapInsideWindow() {
+        assertTrue(HandoffPolicy.isSecondTap(10_000L, 10_250L))
+        assertTrue(HandoffPolicy.isSecondTap(10_000L, 10_500L))
     }
 
-    @Test fun acceptsHandoffAtMaximumAgeBoundary() {
-        val start = 1_000_000L
-        assertTrue(HandoffPolicy.isPendingFresh(start, start + HandoffPolicy.MAX_PENDING_AGE_MS))
+    @Test fun rejectsSecondTapAfterWindow() {
+        assertFalse(HandoffPolicy.isSecondTap(10_000L, 10_501L))
     }
 
-    @Test fun rejectsExpiredPendingHandoff() {
-        val start = 1_000_000L
-        assertFalse(HandoffPolicy.isPendingFresh(start, start + HandoffPolicy.MAX_PENDING_AGE_MS + 1L))
+    @Test fun rejectsMissingOrInvalidFirstTap() {
+        assertFalse(HandoffPolicy.isSecondTap(0L, 100L))
+        assertFalse(HandoffPolicy.isSecondTap(-1L, 100L))
     }
 
-    @Test fun rejectsMissingOrInvalidTimestamp() {
-        assertFalse(HandoffPolicy.isPendingFresh(0L, 1_000L))
-        assertFalse(HandoffPolicy.isPendingFresh(-1L, 1_000L))
+    @Test fun rejectsClockMovingBackwards() {
+        assertFalse(HandoffPolicy.isSecondTap(10_000L, 9_999L))
     }
 
-    @Test fun rejectsFutureTimestamp() {
-        assertFalse(HandoffPolicy.isPendingFresh(2_000L, 1_000L))
+    @Test fun rejectsTapOutsideActivityInteractionWindow() {
+        assertFalse(HandoffPolicy.isSecondTap(10_000L, 10_000L + 2_000L))
     }
 
-    @Test fun declaresThreeSecondPlaybackDelay() {
-        assertEquals(3_000L, HandoffPolicy.START_DELAY_MS)
-    }
-
-    @Test fun returnsFullDelayOnForegroundReturn() {
-        assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(10_000L, 10_000L))
-    }
-
-    @Test fun subtractsServiceConnectionTimeFromDelay() {
-        assertEquals(1_250L, HandoffPolicy.remainingStartDelayMs(10_000L, 11_750L))
-    }
-
-    @Test fun startsImmediatelyWhenDelayHasElapsed() {
-        assertEquals(0L, HandoffPolicy.remainingStartDelayMs(10_000L, 13_500L))
-    }
-
-    @Test fun invalidElapsedTimestampsUseFullDelay() {
-        assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(0L, 10_000L))
-        assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(11_000L, 10_000L))
+    @Test fun declaresThreeSecondPlaybackStartDelay() {
+        assertTrue(HandoffPolicy.START_DELAY_MS == 3_000L)
     }
 }
