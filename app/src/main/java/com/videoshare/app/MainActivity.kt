@@ -223,7 +223,11 @@ class MainActivity : Activity() {
         if (activeController != null && !activeController.isConnected) {
             activeController.removeListener(playerListener)
             controller = null
+            val staleFuture = controllerFuture
             controllerFuture = null
+            if (staleFuture != null) {
+                try { MediaController.releaseFuture(staleFuture) } catch (_: Exception) { }
+            }
             activeController = null
         }
         if (activeController == null) {
@@ -268,7 +272,11 @@ class MainActivity : Activity() {
         if (controller === failedController) {
             failedController.removeListener(playerListener)
             controller = null
+            val future = controllerFuture
             controllerFuture = null
+            if (future != null) {
+                try { MediaController.releaseFuture(future) } catch (_: Exception) { }
+            }
         }
         startCommandIssued = false
         handler.removeCallbacks(playbackStartWatchdog)
@@ -428,7 +436,17 @@ class MainActivity : Activity() {
                     schedulePlaybackIfArmed()
                 }
             } catch (error: Exception) {
+                // A failure after future.get() can occur while restoring media
+                // on a controller that disconnects mid-command. Do not leave
+                // that stale controller installed or the retry guard will
+                // permanently suppress reconnection.
+                controller?.removeListener(playerListener)
+                controller = null
                 controllerFuture = null
+                playbackStarted = false
+                firstFrameRendered = false
+                startCommandIssued = false
+                detachPlayerSurface()
                 try { MediaController.releaseFuture(future) } catch (_: Exception) { }
                 scheduleControllerRetry(error)
             }
@@ -499,7 +517,11 @@ class MainActivity : Activity() {
         if (active != null && !active.isConnected) {
             active.removeListener(playerListener)
             controller = null
+            val staleFuture = controllerFuture
             controllerFuture = null
+            if (staleFuture != null) {
+                try { MediaController.releaseFuture(staleFuture) } catch (_: Exception) { }
+            }
             active = null
         }
         if (active == null) {
