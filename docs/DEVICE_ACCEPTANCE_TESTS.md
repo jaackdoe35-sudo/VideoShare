@@ -9,7 +9,8 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Select a video from local device storage.
 - [ ] Confirm the display becomes completely black.
 - [ ] Confirm no player controls, title, timer, menu or status text appears.
-- [ ] Confirm playback does not start before the WhatsApp sharing handoff.
+- [ ] Confirm playback does not start before deliberate input.
+- [ ] Double-tap the black standby screen and confirm one playback start is scheduled.
 - [ ] Close and reopen VideoShare; confirm the selected video is restored if its URI grant is still valid.
 
 ## B. WhatsApp single-app handoff
@@ -18,7 +19,8 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Start **Share screen → Share one app**.
 - [ ] Select VideoShare.
 - [ ] Confirm Android brings VideoShare to the foreground.
-- [ ] Measure the delay from foreground return to playback; target is three seconds.
+- [ ] After selecting VideoShare, deliberately double-tap the black screen.
+- [ ] Measure the delay from the second tap to playback; target is three seconds.
 - [ ] Confirm the black cover remains until the first actual video frame is rendered.
 - [ ] Confirm the recipient sees the same video, not the chooser or another app.
 - [ ] Confirm playback starts from the beginning and loops.
@@ -44,7 +46,9 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 
 ## E. Negative and recovery tests
 
-- [ ] Confirm opening VideoShare manually after a pending handoff does not create duplicate players or duplicate playback starts.
+- [ ] Confirm unrelated foreground returns never start playback.
+- [ ] Confirm a single tap does not start playback and two taps inside 500 ms schedule only one start.
+- [ ] Confirm opening VideoShare manually does not create duplicate players or duplicate playback starts.
 - [ ] Confirm Back clears the selected video and returns to **Choose video**.
 - [ ] Select a different video and repeat the handoff.
 - [ ] Explicitly stop VideoShare through Android's Active apps control and confirm the limitation is documented rather than bypassed.
@@ -55,7 +59,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - APK SHA-256 and build run.
 - Screenshot of the black standby screen.
 - Second-device evidence of WhatsApp one-app selection and recipient playback.
-- Timing evidence for the three-second delay.
+- Timing evidence for the three-second delay after the deliberate double-tap.
 - Loop test evidence.
 - Results of the Recents, Activity recreation, service restart and long-duration tests.
 - HyperOS battery/autostart settings evidence.
