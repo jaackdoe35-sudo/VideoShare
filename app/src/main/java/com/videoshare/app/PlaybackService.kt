@@ -50,10 +50,20 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
+                    .apply()
                 persistPlaybackState()
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // playWhenReady is only a request; it is not proof that media
+                // is actually advancing. Persist success from isPlaying instead.
+                if (!playWhenReady) {
+                    preferences.edit()
+                        .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                        .apply()
+                }
                 persistPlaybackState()
             }
 
@@ -164,7 +174,7 @@ class PlaybackService : MediaSessionService() {
             .putLong(PlaybackStateStore.KEY_POSITION_MS, positionToPersist)
             .putBoolean(
                 PlaybackStateStore.KEY_WAS_PLAYING,
-                player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                player.isPlaying && player.playbackState != Player.STATE_ENDED
             )
 
         currentItem.localConfiguration?.uri?.toString()?.let {
