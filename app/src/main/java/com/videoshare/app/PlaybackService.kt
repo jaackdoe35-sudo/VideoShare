@@ -109,6 +109,23 @@ class PlaybackService : MediaSessionService() {
         val savedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() } ?: return
 
+        val parsedUri = Uri.parse(savedUri)
+        val hasPersistedGrant = contentResolver.persistedUriPermissions.any {
+            it.uri == parsedUri && it.isReadPermission
+        }
+        if (!hasPersistedGrant) {
+            preferences.edit()
+                .remove(PlaybackStateStore.KEY_VIDEO_URI)
+                .remove(PlaybackStateStore.KEY_POSITION_MS)
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED")
+                .apply()
+            resumeAfterServiceRecovery = false
+            return
+        }
+
         val position = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .coerceAtLeast(0L)
         resumeAfterServiceRecovery =
@@ -116,7 +133,7 @@ class PlaybackService : MediaSessionService() {
 
         // Set the recovery position as part of the media item before prepare,
         // avoiding a transient prepare-at-zero state racing the checkpoint task.
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(savedUri)), position)
+        player.setMediaItem(MediaItem.fromUri(parsedUri), position)
         player.prepare()
     }
 
