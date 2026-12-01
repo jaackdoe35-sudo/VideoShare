@@ -6,14 +6,14 @@ VideoShare is a minimal Android video player intended to be used as the selected
 
 1. Open VideoShare and choose a local video.
 2. VideoShare prepares the selected file but keeps playback paused behind a completely black, full-screen cover.
-3. Start or join a WhatsApp video call.
-4. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
-5. When VideoShare appears on screen, deliberately double-tap the black standby screen.
-6. After three seconds, VideoShare requests playback from the beginning.
+3. Press Home or switch to WhatsApp, leaving VideoShare running in the background.
+4. Start or join a WhatsApp video call.
+5. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
+6. WhatsApp brings VideoShare to the foreground. VideoShare waits three seconds, then starts the selected video from the beginning.
 7. The black cover is removed only after Media3 reports that the first video frame has rendered.
 8. Playback continues full-screen and loops continuously.
 
-**Important:** Android does not tell VideoShare which app caused it to return to the foreground. A foreground return alone cannot prove WhatsApp selected VideoShare. To prevent unrelated app switches from starting a video, playback now requires the explicit double-tap gesture. The display remains black and has no visible player controls.
+**Important Android limitation:** Android does not provide a reliable callback identifying WhatsApp as the app that caused VideoShare to return to the foreground. VideoShare uses the foreground return as the handoff signal you requested. An unrelated return to VideoShare while a pending handoff is armed can therefore also start playback after three seconds.
 
 To select another video, use Android Back to return to the single **Choose video** action.
 
@@ -37,7 +37,7 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 
 - The phone owner starts and manages the WhatsApp call and chooses VideoShare in WhatsApp's app-sharing picker.
 - VideoShare does not call WhatsApp, operate WhatsApp's controls, or inspect WhatsApp's private sharing state.
-- Android does not expose a reliable callback identifying the app that caused a foreground return. VideoShare therefore does not infer WhatsApp selection from lifecycle events.
+- Android does not expose a reliable callback identifying the app that caused a foreground return. VideoShare uses the foreground return as the three-second playback trigger; unrelated foreground returns while a handoff is pending can also trigger playback.
 - The receiving participant's view must be verified on a second device.
 - VideoShare does not bypass Android screen-capture consent or privacy indicators.
 
