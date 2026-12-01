@@ -120,9 +120,10 @@ def main() -> int:
             "Playback state is checkpointed every second")
     require("KEY_POSITION_MS" in service_source and "KEY_WAS_PLAYING" in service_source,
             "Playback position and play state are persisted")
-    require("FALLBACK_CONTROLLER_PACKAGE_NAME" in service_source and
-            "if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null" in service_source,
-            "Only trusted controllers and Media3 crash recovery can obtain the session")
+    require("SessionAccessPolicy.isAllowed(" in service_source and
+            "MEDIA_BUTTON_FALLBACK_TYPE = \"android.intent.action.MEDIA_BUTTON\"" in service_source and
+            "controllerInfo.connectionHints.getString(" in service_source,
+            "Only trusted controllers and Media3's documented media-button fallback can obtain the session")
 
     require("START_DELAY_MS = 3_000L" in policy and "MAX_PENDING_AGE_MS" in policy,
             "Foreground handoff uses a three-second delay and expiry bound")
