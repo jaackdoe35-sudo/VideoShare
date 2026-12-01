@@ -1,33 +1,37 @@
 package com.videoshare.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandoffPolicyTest {
-    @Test fun acceptsSecondTapInsideWindow() {
-        assertTrue(HandoffPolicy.isSecondTap(10_000L, 10_250L))
-        assertTrue(HandoffPolicy.isSecondTap(10_000L, 10_500L))
+    @Test fun startsWithThreeSecondDelayOnForegroundReturn() {
+        assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(10_000L, 10_000L))
     }
 
-    @Test fun rejectsSecondTapAfterWindow() {
-        assertFalse(HandoffPolicy.isSecondTap(10_000L, 10_501L))
+    @Test fun countsDownFromForegroundResumeTime() {
+        assertEquals(2_000L, HandoffPolicy.remainingStartDelayMs(10_000L, 11_000L))
+        assertEquals(500L, HandoffPolicy.remainingStartDelayMs(10_000L, 12_500L))
     }
 
-    @Test fun rejectsMissingOrInvalidFirstTap() {
-        assertFalse(HandoffPolicy.isSecondTap(0L, 100L))
-        assertFalse(HandoffPolicy.isSecondTap(-1L, 100L))
+    @Test fun doesNotReturnNegativeDelay() {
+        assertEquals(0L, HandoffPolicy.remainingStartDelayMs(10_000L, 14_000L))
     }
 
-    @Test fun rejectsClockMovingBackwards() {
-        assertFalse(HandoffPolicy.isSecondTap(10_000L, 9_999L))
+    @Test fun invalidElapsedClockUsesFullDelay() {
+        assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(0L, 10_000L))
+        assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(10_000L, 9_000L))
     }
 
-    @Test fun rejectsTapOutsideActivityInteractionWindow() {
-        assertFalse(HandoffPolicy.isSecondTap(10_000L, 10_000L + 2_000L))
+    @Test fun acceptsFreshPendingHandoff() {
+        assertTrue(HandoffPolicy.isPendingFresh(10_000L, 10_000L))
+        assertTrue(HandoffPolicy.isPendingFresh(10_000L, 10_000L + HandoffPolicy.MAX_PENDING_AGE_MS))
     }
 
-    @Test fun declaresThreeSecondPlaybackStartDelay() {
-        assertTrue(HandoffPolicy.START_DELAY_MS == 3_000L)
+    @Test fun rejectsExpiredOrInvalidPendingHandoff() {
+        assertFalse(HandoffPolicy.isPendingFresh(10_000L, 10_001L + HandoffPolicy.MAX_PENDING_AGE_MS))
+        assertFalse(HandoffPolicy.isPendingFresh(0L, 10_000L))
+        assertFalse(HandoffPolicy.isPendingFresh(10_000L, 9_999L))
     }
 }
