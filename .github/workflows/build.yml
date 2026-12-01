@@ -1,6 +1,10 @@
 name: VideoShare APK Build
 
 on:
+  push:
+    branches:
+      - main
+      - feature/blank-whatsapp-playback
   pull_request:
     branches:
       - main
