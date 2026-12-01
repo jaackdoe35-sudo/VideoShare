@@ -724,10 +724,17 @@ class MainActivity : Activity() {
             releasePersistedReadPermission(previousUri)
         }
         controller?.let { activeController ->
-            activeController.pause()
-            activeController.setMediaItem(MediaItem.fromUri(uri))
-            activeController.prepare()
-            activeController.pause()
+            try {
+                activeController.pause()
+                activeController.setMediaItem(MediaItem.fromUri(uri))
+                activeController.prepare()
+                activeController.pause()
+            } catch (error: Exception) {
+                // A media-session disconnect can race with document selection.
+                // Keep the persisted URI/grant and use the normal reconnect path
+                // instead of crashing the Activity on a controller IPC failure.
+                handleControllerCommandFailure(activeController, error)
+            }
         }
         choosePanel.visibility = View.GONE
         enterImmersiveMode()
@@ -753,9 +760,18 @@ class MainActivity : Activity() {
                 .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                 .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
                 .apply()
-            controller?.pause()
+            val activeController = controller
+            if (activeController != null) {
+                try {
+                    activeController.pause()
+                    activeController.clearMediaItems()
+                } catch (error: Exception) {
+                    // Clearing the local selection must still succeed even if
+                    // the remote MediaSession has disconnected.
+                    handleControllerCommandFailure(activeController, error)
+                }
+            }
             if (oldUri != null) releasePersistedReadPermission(oldUri)
-            controller?.clearMediaItems()
         }
         blackCover.visibility = View.GONE
         choosePanel.visibility = View.VISIBLE
