@@ -427,10 +427,6 @@ class MainActivity : Activity() {
         firstFrameRendered = false
         clearPendingPlaybackStart()
         handoffResumeElapsedMs = null
-        startCommandIssued = false
-        firstFrameRendered = false
-        clearPendingPlaybackStart()
-        handoffResumeElapsedMs = null
         preferences.edit().remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L).apply()
@@ -594,8 +590,6 @@ class MainActivity : Activity() {
         startCommandIssued = false
         firstFrameRendered = false
         handoffResumeElapsedMs = null
-        startCommandIssued = false
-        firstFrameRendered = false
         detachPlayerSurface()
         blackCover.visibility = View.VISIBLE
         selectedUri = uri
