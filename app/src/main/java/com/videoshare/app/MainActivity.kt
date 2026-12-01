@@ -85,6 +85,7 @@ class MainActivity : Activity() {
             blackCover.visibility = View.VISIBLE
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
                 .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
                 .apply()
@@ -141,7 +142,10 @@ class MainActivity : Activity() {
         activityResumed = false
         handler.removeCallbacks(startPlayback)
         if (videoPrepared && !playbackStarted) {
-            preferences.edit().putBoolean(PlaybackStateStore.KEY_PENDING_START, true).apply()
+            preferences.edit()
+                .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+                .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
+                .apply()
         }
         super.onPause()
     }
@@ -207,6 +211,7 @@ class MainActivity : Activity() {
         if (playbackStarted) {
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
                 .apply()
             attachPlayerSurface()
@@ -276,6 +281,7 @@ class MainActivity : Activity() {
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
             .apply()
         controller?.let { activeController ->
             activeController.pause()
@@ -299,6 +305,7 @@ class MainActivity : Activity() {
                 .remove(PlaybackStateStore.KEY_POSITION_MS)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                 .apply()
             controller?.pause()
             controller?.clearMediaItems()
@@ -310,10 +317,19 @@ class MainActivity : Activity() {
     }
 
     private fun schedulePlaybackIfArmed() {
-        if (
-            activityResumed && videoPrepared && !playbackStarted && controller != null &&
-            preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-        ) {
+        if (!preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)) return
+
+        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
+        val ageMs = System.currentTimeMillis() - pendingAt
+        if (pendingAt <= 0L || ageMs !in 0L..MAX_PENDING_AGE_MS) {
+            preferences.edit()
+                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                .apply()
+            return
+        }
+
+        if (activityResumed && videoPrepared && !playbackStarted && controller != null) {
             handler.removeCallbacks(startPlayback)
             handler.postDelayed(startPlayback, START_DELAY_MS)
         }
@@ -340,5 +356,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_VIDEO = 410
         private const val START_DELAY_MS = 3_000L
+        private const val MAX_PENDING_AGE_MS = 30 * 60 * 1_000L
     }
 }
