@@ -133,6 +133,14 @@ class PlaybackWorkflowTest {
             scenario.onActivity { activity ->
                 assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
                 assertFalse((field(activity, "controller") as MediaController).isPlaying)
+                setField(activity, "firstFrameRendered", false)
+                val listener = field(activity, "playerListener") as Player.Listener
+                listener.onRenderedFirstFrame()
+                assertFalse(
+                    "A stale first-frame callback while paused must not uncover the video",
+                    field(activity, "firstFrameRendered") as Boolean
+                )
+                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
             }
 
             armForegroundReturn(scenario)
