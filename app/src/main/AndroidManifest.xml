@@ -1,5 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
@@ -10,13 +9,7 @@
         <activity
             android:name=".FrontendActivity"
             android:label="VideoShare"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:exported="false" />
         <activity
             android:name=".StudioActivity"
             android:label="VideoShare Studio"
@@ -24,7 +17,13 @@
             android:exported="false" />
         <activity
             android:name=".MainActivity"
+            android:label="VideoShare"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:exported="false" />
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
