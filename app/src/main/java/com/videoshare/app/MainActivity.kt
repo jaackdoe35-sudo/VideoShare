@@ -84,7 +84,7 @@ class MainActivity : Activity() {
     private val firstFrameWatchdog = Runnable {
         firstFrameWatchdogScheduled = false
         val activeController = controller
-        if (!videoPrepared || !playbackStarted || firstFrameRendered || activeController?.isPlaying != true) {
+        if (!videoPrepared || firstFrameRendered || activeController?.playWhenReady != true) {
             return@Runnable
         }
 
@@ -492,13 +492,17 @@ class MainActivity : Activity() {
             return
         }
         retryAfterControllerConnection = false
-        active.setMediaItem(MediaItem.fromUri(uri))
-        active.prepare()
-        active.seekTo(0L)
-        active.play()
         startCommandIssued = true
-        handler.removeCallbacks(playbackStartWatchdog)
-        handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
+        try {
+            active.setMediaItem(MediaItem.fromUri(uri))
+            active.prepare()
+            active.seekTo(0L)
+            active.play()
+            handler.removeCallbacks(playbackStartWatchdog)
+            handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
+        } catch (error: Exception) {
+            handleControllerCommandFailure(active, error)
+        }
     }
 
     private fun restoreScreenFromSavedSelection(activeController: MediaController) {
@@ -553,7 +557,7 @@ class MainActivity : Activity() {
         val activeController = controller ?: return
         if (!activeController.playWhenReady) return
         if (playerView.player !== activeController) playerView.player = activeController
-        if (activeController.isPlaying && !firstFrameRendered) scheduleFirstFrameWatchdog()
+        if (activeController.playWhenReady && !firstFrameRendered) scheduleFirstFrameWatchdog()
     }
 
     private fun scheduleFirstFrameWatchdog() {
@@ -708,6 +712,11 @@ class MainActivity : Activity() {
 
     private fun schedulePlaybackIfArmed() {
         if (!activityResumed || !videoPrepared || playbackStarted || startCommandIssued) return
+        if (!preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()) {
+            clearPendingPlaybackStart()
+            handoffResumeElapsedMs = null
+            return
+        }
         if (!preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)) return
 
         val resumedAt = handoffResumeElapsedMs ?: return
