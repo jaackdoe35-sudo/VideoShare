@@ -98,11 +98,18 @@ class PlaybackService : MediaSessionService() {
         override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
-        val isSystemCrashRecovery =
-            controllerInfo.packageName == FALLBACK_CONTROLLER_PACKAGE_NAME
+        // The fallback package name is also the legacy MediaSessionService interface
+        // name, so require Media3's explicit crash-recovery connection hint as well.
+        val controllerInfoType = controllerInfo.connectionHints.getString(
+            MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
+        )
+        val isSystemCrashRecovery = SessionAccessPolicy.isCrashRecovery(
+            controllerInfo.packageName,
+            controllerInfoType
+        )
         if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null
 
-        if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
+        if (isSystemCrashRecovery && resumeAfterServiceRecovery && !recoveryPlayScheduled) {
             recoveryPlayScheduled = true
             handler.post {
                 if (::player.isInitialized && player.mediaItemCount > 0) {
@@ -197,8 +204,22 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val SAVE_INTERVAL_MS = 1_000L
-        private const val FALLBACK_CONTROLLER_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
     }
+}
+
+/** Restricts the exported MediaSessionService to trusted clients and real crash recovery. */
+internal object SessionAccessPolicy {
+    private const val FALLBACK_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
+    private const val CRASH_RECOVERY_TYPE = "androidx.media3.session.sticky.crash"
+
+    fun isCrashRecovery(packageName: String, controllerInfoType: String?): Boolean =
+        packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == CRASH_RECOVERY_TYPE
+
+    fun isAllowed(
+        isTrusted: Boolean,
+        packageName: String,
+        controllerInfoType: String?
+    ): Boolean = isTrusted || isCrashRecovery(packageName, controllerInfoType)
 }
 
 /** Shared preference keys used by the Activity and playback service. */
