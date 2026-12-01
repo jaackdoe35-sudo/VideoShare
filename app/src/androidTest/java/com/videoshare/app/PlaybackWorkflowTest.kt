@@ -61,7 +61,7 @@ class PlaybackWorkflowTest {
                 assertEquals(uri, controller.currentMediaItem?.localConfiguration?.uri)
                 assertFalse(controller.playWhenReady)
                 assertFalse(controller.isPlaying)
-                assertEquals(View.VISIBLE, field(activity, "blackCover").visibility)
+                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
                 assertNull((field(activity, "playerView") as androidx.media3.ui.PlayerView).player)
             }
         }
@@ -233,7 +233,12 @@ class PlaybackWorkflowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val uri = Uri.parse("content://example.invalid/videos/without-grant")
             scenario.onActivity { activity ->
-                activity.onActivityResult(
+                val resultHandler = MainActivity::class.java
+                    .getDeclaredMethod("onActivityResult", Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType, Intent::class.java)
+                    .apply { isAccessible = true }
+                resultHandler.invoke(
+                    activity,
                     REQUEST_VIDEO,
                     Activity.RESULT_OK,
                     Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
