@@ -1,11 +1,8 @@
 package com.videoshare.app
 
 /**
- * Pure timing policy for the WhatsApp single-app-sharing handoff.
- *
- * The app cannot identify WhatsApp as the activity that caused a foreground
- * transition, so the pending state is deliberately short-lived to avoid a
- * stale handoff starting playback much later.
+ * Timing policy for the foreground-return handoff proxy.
+ * Android does not identify the app responsible for a foreground return.
  */
 internal object HandoffPolicy {
     const val START_DELAY_MS = 3_000L
@@ -14,5 +11,10 @@ internal object HandoffPolicy {
     fun isPendingFresh(pendingAtMillis: Long, nowMillis: Long): Boolean {
         if (pendingAtMillis <= 0L || nowMillis < pendingAtMillis) return false
         return nowMillis - pendingAtMillis <= MAX_PENDING_AGE_MS
+    }
+
+    fun remainingStartDelayMs(resumedAtElapsedMs: Long, nowElapsedMs: Long): Long {
+        if (resumedAtElapsedMs <= 0L || nowElapsedMs < resumedAtElapsedMs) return START_DELAY_MS
+        return (START_DELAY_MS - (nowElapsedMs - resumedAtElapsedMs)).coerceAtLeast(0L)
     }
 }
