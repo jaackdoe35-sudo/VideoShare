@@ -160,6 +160,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityResumed = false
+        handoffResumeElapsedMs = null
         handler.removeCallbacks(startPlayback)
         if (videoPrepared && !playbackStarted) {
             preferences.edit()
