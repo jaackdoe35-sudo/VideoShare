@@ -114,7 +114,7 @@ class PlaybackService : MediaSessionService() {
             )
         ) return null
 
-        if (isSystemCrashRecovery && resumeAfterServiceRecovery && !recoveryPlayScheduled) {
+        if (isMediaButtonFallback && resumeAfterServiceRecovery && !recoveryPlayScheduled) {
             recoveryPlayScheduled = true
             handler.post {
                 if (::player.isInitialized && player.mediaItemCount > 0) {
@@ -217,7 +217,7 @@ internal object SessionAccessPolicy {
     private const val FALLBACK_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
     private const val MEDIA_BUTTON_FALLBACK_TYPE = "android.intent.action.MEDIA_BUTTON"
 
-    fun isCrashRecovery(packageName: String, controllerInfoType: String?): Boolean =
+    fun isMediaButtonFallback(packageName: String, controllerInfoType: String?): Boolean =
         packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == MEDIA_BUTTON_FALLBACK_TYPE
 
     fun isAllowed(
