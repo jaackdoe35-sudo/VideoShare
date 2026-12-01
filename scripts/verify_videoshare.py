@@ -87,12 +87,20 @@ def main() -> int:
             "JUnit unit-test dependency is declared")
     require("MediaController" in activity and "SessionToken" in activity,
             "Activity connects to the playback MediaSession")
-    require("HandoffPolicy.remainingStartDelayMs" in activity,
-            "Activity measures the three-second delay from foreground return")
-    require("HandoffPolicy.isPendingFresh" in activity,
-            "Activity rejects expired pending handoffs")
-    require("KEY_PENDING_START_AT" in activity and "onPause()" in activity,
-            "Pending handoff timestamp is persisted on Activity pause")
+    require("MediaController.Listener" in activity and "onDisconnected(" in activity,
+            "Activity clears and handles disconnected media controllers")
+    require("controller = null" in activity and "scheduleControllerRetry(" in activity,
+            "Disconnected sessions trigger a bounded reconnection path")
+    require("retryAfterControllerConnection" in activity and "retryCurrentVideo()" in activity,
+            "Retry resumes after a successful service reconnection")
+    require("HandoffPolicy.isSecondTap" in activity and "handleStandbyTap()" in activity,
+            "Playback requires an explicit two-tap standby gesture")
+    require("schedulePlaybackIfArmed" not in activity and "handoffResumeElapsedMs" not in activity,
+            "Foreground return is not used as an automatic playback trigger")
+    require("putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)" in activity,
+            "Activity records confirmed playback after the player reports isPlaying")
+    require("player.isPlaying && player.playbackState != Player.STATE_ENDED" in service_source,
+            "Service persists actual playback rather than playWhenReady requests")
     require("useController = false" in activity,
             "Player controls are disabled")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
@@ -112,10 +120,10 @@ def main() -> int:
             "if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null" in service_source,
             "Only trusted controllers and Media3 crash recovery can obtain the session")
 
-    require("MAX_PENDING_AGE_MS = 30 * 60 * 1_000L" in policy,
-            "Pending handoffs have a bounded lifetime")
+    require("DOUBLE_TAP_WINDOW_MS = 500L" in policy,
+            "Explicit playback gesture has a bounded double-tap interval")
     require("@Test" in tests and tests.count("@Test") >= 6,
-            "Handoff timing has executable JUnit tests")
+            "Standby interaction timing has executable JUnit tests")
     print("PASS: all VideoShare static checks completed")
     return 0
 
