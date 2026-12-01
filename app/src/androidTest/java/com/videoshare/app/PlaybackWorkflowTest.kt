@@ -35,13 +35,23 @@ class PlaybackWorkflowTest {
 
     @Before
     fun resetPlaybackState() {
+        // The previous ActivityScenario releases its MediaController asynchronously.
+        // Drain its main-thread release/unbind work before stopping the service for
+        // the next test, otherwise Media3 can attempt to unbind an already-stopped
+        // session connection during test teardown.
+        instrumentation.waitForIdleSync()
         targetContext.stopService(Intent(targetContext, PlaybackService::class.java))
+        instrumentation.waitForIdleSync()
         preferences.edit().clear().commit()
     }
 
     @After
     fun stopPlaybackAndClearState() {
+        // ActivityScenario.use closes the Activity before @After. Let MediaController
+        // finish its posted release before the test forcibly stops PlaybackService.
+        instrumentation.waitForIdleSync()
         targetContext.stopService(Intent(targetContext, PlaybackService::class.java))
+        instrumentation.waitForIdleSync()
         preferences.edit().clear().commit()
         File(targetContext.cacheDir, FIXTURE_NAME).delete()
         File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
