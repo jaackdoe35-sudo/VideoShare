@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var videoPrepared = false
     private var playbackStarted = false
     private var firstFrameRendered = false
+    private var firstFrameWatchdogScheduled = false
     private var startCommandIssued = false
     private var activityResumed = false
     private var activityStarted = false
@@ -78,6 +79,26 @@ class MainActivity : Activity() {
             .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "PLAYBACK_START_TIMEOUT")
             .apply()
         if (activityResumed) showPlaybackErrorDialog("PLAYBACK_START_TIMEOUT")
+    }
+
+    private val firstFrameWatchdog = Runnable {
+        firstFrameWatchdogScheduled = false
+        val activeController = controller
+        if (!videoPrepared || !playbackStarted || firstFrameRendered || activeController?.isPlaying != true) {
+            return@Runnable
+        }
+
+        startCommandIssued = false
+        playbackStarted = false
+        clearPendingPlaybackStart()
+        handoffResumeElapsedMs = null
+        activeController.pause()
+        preferences.edit()
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "FIRST_FRAME_TIMEOUT")
+            .apply()
+        detachPlayerSurface()
+        if (activityResumed) showPlaybackErrorDialog("FIRST_FRAME_TIMEOUT")
     }
 
     private val controllerListener = object : MediaController.Listener {
@@ -107,6 +128,7 @@ class MainActivity : Activity() {
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
             firstFrameRendered = true
+            cancelFirstFrameWatchdog()
             if (controller?.isPlaying == true && ::blackCover.isInitialized) {
                 blackCover.visibility = View.GONE
             }
@@ -129,9 +151,15 @@ class MainActivity : Activity() {
                 clearPendingPlaybackStart()
                 handoffResumeElapsedMs = null
                 attachPlayerSurface()
-                if (firstFrameRendered) blackCover.visibility = View.GONE
+                if (firstFrameRendered) {
+                    cancelFirstFrameWatchdog()
+                    blackCover.visibility = View.GONE
+                } else {
+                    scheduleFirstFrameWatchdog()
+                }
             } else if (controller?.playWhenReady != true) {
                 startCommandIssued = false
+                cancelFirstFrameWatchdog()
                 detachPlayerSurface()
             }
         }
@@ -141,6 +169,7 @@ class MainActivity : Activity() {
             firstFrameRendered = false
             startCommandIssued = false
             handler.removeCallbacks(playbackStartWatchdog)
+            cancelFirstFrameWatchdog()
             clearPendingPlaybackStart()
             handoffResumeElapsedMs = null
             preferences.edit()
@@ -170,6 +199,7 @@ class MainActivity : Activity() {
     private val startPlayback = Runnable {
         if (!activityResumed || !videoPrepared ||
             !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) ||
+            !preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank() ||
             startCommandIssued
         ) return@Runnable
 
@@ -302,7 +332,10 @@ class MainActivity : Activity() {
         if (videoPrepared && !playbackStarted) {
             val pending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-            if (pending && HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
+            val savedError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
+            if (pending && savedError.isNullOrBlank() &&
+                HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())
+            ) {
                 handoffResumeElapsedMs = SystemClock.elapsedRealtime()
                 schedulePlaybackIfArmed()
             } else if (pending) {
@@ -315,7 +348,8 @@ class MainActivity : Activity() {
         activityResumed = false
         handler.removeCallbacks(startPlayback)
         handoffResumeElapsedMs = null
-        if (HandoffPolicy.shouldArmPendingStart(videoPrepared, playbackStarted)) {
+        val savedError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
+        if (HandoffPolicy.shouldArmPendingStart(videoPrepared, playbackStarted) && savedError.isNullOrBlank()) {
             val alreadyPending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
             if (!alreadyPending || !HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
@@ -324,6 +358,8 @@ class MainActivity : Activity() {
                     .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
                     .apply()
             }
+        } else if (!savedError.isNullOrBlank()) {
+            clearPendingPlaybackStart()
         }
         super.onPause()
     }
@@ -333,6 +369,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
         handler.removeCallbacks(playbackStartWatchdog)
+        cancelFirstFrameWatchdog()
         val future = controllerFuture
         controllerFuture = null
         controller?.removeListener(playerListener)
@@ -516,9 +553,22 @@ class MainActivity : Activity() {
         val activeController = controller ?: return
         if (!activeController.playWhenReady) return
         if (playerView.player !== activeController) playerView.player = activeController
+        if (activeController.isPlaying && !firstFrameRendered) scheduleFirstFrameWatchdog()
+    }
+
+    private fun scheduleFirstFrameWatchdog() {
+        if (firstFrameRendered || firstFrameWatchdogScheduled) return
+        firstFrameWatchdogScheduled = true
+        handler.postDelayed(firstFrameWatchdog, FIRST_FRAME_TIMEOUT_MS)
+    }
+
+    private fun cancelFirstFrameWatchdog() {
+        handler.removeCallbacks(firstFrameWatchdog)
+        firstFrameWatchdogScheduled = false
     }
 
     private fun detachPlayerSurface() {
+        cancelFirstFrameWatchdog()
         if (::playerView.isInitialized && playerView.player != null) playerView.player = null
     }
 
@@ -693,6 +743,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
         handler.removeCallbacks(playbackStartWatchdog)
+        cancelFirstFrameWatchdog()
         handoffResumeElapsedMs = null
         startCommandIssued = false
         playbackErrorDialog?.dismiss()
@@ -703,5 +754,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_VIDEO = 410
         private const val PLAYBACK_START_TIMEOUT_MS = 15_000L
+        private const val FIRST_FRAME_TIMEOUT_MS = 15_000L
     }
 }
