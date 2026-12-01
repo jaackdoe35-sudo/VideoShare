@@ -144,6 +144,30 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun missingFirstFrameStopsPlaybackAndRecordsTimeout() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+            armForegroundReturn(scenario)
+            await("playback starts before first-frame timeout test", timeoutMs = 8_000L) { isPlaying(scenario) }
+
+            scenario.onActivity { activity ->
+                // Simulate the renderer failing to produce a frame for the newly attached surface.
+                setField(activity, "firstFrameRendered", false)
+                (field(activity, "firstFrameWatchdog") as Runnable).run()
+            }
+
+            await("player is paused after the first-frame timeout") { !isPlaying(scenario) }
+            assertEquals(
+                "FIRST_FRAME_TIMEOUT",
+                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
+            )
+            assertFalse(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+        }
+    }
+
+    @Test
     fun selectedVideoLoopsContinuously() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
@@ -200,6 +224,29 @@ class PlaybackWorkflowTest {
             }
             assertFalse("An unreadable source must not be reported as playing", isPlaying(scenario))
             assertEquals(missing.toString(), preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
+        }
+    }
+
+    @Test
+    fun savedPlaybackErrorDoesNotArmAnAutomaticForegroundRetry() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+
+            preferences.edit()
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "SAVED_TEST_ERROR")
+                .apply()
+            scenario.moveToState(Lifecycle.State.STARTED)
+            assertFalse(
+                "A saved playback error must not arm an automatic retry",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
+
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            SystemClock.sleep(3_300L)
+            assertFalse("Playback must remain paused while a saved error is present", isPlaying(scenario))
+            assertFalse(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
         }
     }
 
