@@ -68,10 +68,11 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // Stop retrying a source that cannot currently be read/decoded.
                 // Keep the selected URI so the user can reselect the file.
-                player.pause()
                 preferences.edit()
+                    .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, error.errorCodeName)
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                     .apply()
+                player.pause()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
