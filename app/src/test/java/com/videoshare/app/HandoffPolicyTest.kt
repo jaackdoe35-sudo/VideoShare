@@ -36,10 +36,12 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.isPendingFresh(10_000L, 9_999L))
     }
 
-    @Test fun onlyUnstartedSelectedVideoArmsHandoff() {
-        assertTrue(HandoffPolicy.shouldArmPendingStart(videoPrepared = true, playbackStarted = false))
-        assertFalse(HandoffPolicy.shouldArmPendingStart(videoPrepared = false, playbackStarted = false))
-        assertFalse(HandoffPolicy.shouldArmPendingStart(videoPrepared = true, playbackStarted = true))
+    @Test fun onlyIdlePreparedVideoArmsHandoff() {
+        assertTrue(HandoffPolicy.shouldArmPendingStart(true, false, false, false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(false, false, false, false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(true, true, false, false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(true, false, true, false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(true, false, false, true))
     }
 
     @Test fun controllerRetriesUseBoundedBackoff() {
