@@ -2,6 +2,7 @@ package com.videoshare.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,5 +34,23 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.isPendingFresh(10_000L, 10_001L + HandoffPolicy.MAX_PENDING_AGE_MS))
         assertFalse(HandoffPolicy.isPendingFresh(0L, 10_000L))
         assertFalse(HandoffPolicy.isPendingFresh(10_000L, 9_999L))
+    }
+
+    @Test fun onlyUnstartedSelectedVideoArmsHandoff() {
+        assertTrue(HandoffPolicy.shouldArmPendingStart(videoPrepared = true, playbackStarted = false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(videoPrepared = false, playbackStarted = false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(videoPrepared = true, playbackStarted = true))
+    }
+
+    @Test fun controllerRetriesUseBoundedBackoff() {
+        assertEquals(500L, HandoffPolicy.controllerRetryDelayMs(1))
+        assertEquals(1_500L, HandoffPolicy.controllerRetryDelayMs(2))
+        assertEquals(3_000L, HandoffPolicy.controllerRetryDelayMs(3))
+        assertEquals(5_000L, HandoffPolicy.controllerRetryDelayMs(4))
+    }
+
+    @Test fun controllerRetryStopsAfterConfiguredAttempts() {
+        assertNull(HandoffPolicy.controllerRetryDelayMs(0))
+        assertNull(HandoffPolicy.controllerRetryDelayMs(5))
     }
 }
