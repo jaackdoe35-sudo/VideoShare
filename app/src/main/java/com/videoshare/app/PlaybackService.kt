@@ -126,6 +126,23 @@ class PlaybackService : MediaSessionService() {
             return
         }
 
+        val parsedUri = Uri.parse(savedUri)
+        val persistedReadGrant = contentResolver.persistedUriPermissions.any {
+            it.uri == parsedUri && it.isReadPermission
+        }
+        if (!persistedReadGrant) {
+            preferences.edit()
+                .remove(PlaybackStateStore.KEY_VIDEO_URI)
+                .remove(PlaybackStateStore.KEY_POSITION_MS)
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED")
+                .apply()
+            resumeAfterServiceRecovery = false
+            return
+        }
+
         val position = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .coerceAtLeast(0L)
         resumeAfterServiceRecovery =
