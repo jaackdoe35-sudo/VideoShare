@@ -18,8 +18,12 @@ internal object HandoffPolicy {
         5_000L
     )
 
-    fun shouldArmPendingStart(videoPrepared: Boolean, playbackStarted: Boolean): Boolean =
-        videoPrepared && !playbackStarted
+    fun shouldArmPendingStart(
+        videoPrepared: Boolean,
+        playbackStarted: Boolean,
+        startCommandIssued: Boolean,
+        playbackRequested: Boolean
+    ): Boolean = videoPrepared && !playbackStarted && !startCommandIssued && !playbackRequested
 
     fun remainingStartDelayMs(resumedAtElapsedMs: Long, nowElapsedMs: Long): Long {
         if (resumedAtElapsedMs <= 0L || nowElapsedMs < resumedAtElapsedMs) {
