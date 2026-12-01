@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/whatsapp-handoff-and-playback
   workflow_dispatch:
 
 jobs:
