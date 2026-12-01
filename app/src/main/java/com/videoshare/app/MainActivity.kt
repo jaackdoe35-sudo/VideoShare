@@ -173,9 +173,10 @@ class MainActivity : Activity() {
         }
 
         blackCover.visibility = View.VISIBLE
+        // Keep the handoff armed until Media3 confirms actual playback.
+        // If the controller disconnects before playback starts, the pending
+        // handoff can be resumed after the service reconnects.
         preferences.edit()
-            .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .apply()
