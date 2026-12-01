@@ -188,9 +188,10 @@ class MainActivity : Activity() {
                 handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
                 restoreScreenFromSavedSelection(connectedController)
-            } catch (_: Exception) {
-                // Keep the selected-video screen black if the service cannot
-                // connect. A later Activity start will retry the connection.
+            } catch (error: Exception) {
+                controllerFuture = null
+                try { MediaController.releaseFuture(future) } catch (_: Exception) { }
+                scheduleControllerRetry(error)
             }
         }, mainExecutor)
     }
