@@ -66,7 +66,6 @@ class MainActivity : Activity() {
             if (controller !== disconnectedController) return
 
             disconnectedController.removeListener(playerListener)
-            disconnectedController.removeListener(controllerListener)
             val disconnectedFuture = controllerFuture
             controller = null
             controllerFuture = null
@@ -146,7 +145,6 @@ class MainActivity : Activity() {
         var activeController = controller
         if (activeController != null && !activeController.isConnected) {
             activeController.removeListener(playerListener)
-            activeController.removeListener(controllerListener)
             controller = null
             controllerFuture = null
             activeController = null
@@ -264,7 +262,6 @@ class MainActivity : Activity() {
         val future = controllerFuture
         controllerFuture = null
         controller?.removeListener(playerListener)
-        controller?.removeListener(controllerListener)
         controller = null
         detachPlayerSurface()
         if (future != null) MediaController.releaseFuture(future)
@@ -274,7 +271,9 @@ class MainActivity : Activity() {
     private fun connectPlaybackService() {
         if (controllerFuture != null || controller != null) return
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
+        val future = MediaController.Builder(this, token)
+            .setListener(controllerListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener({
             if (controllerFuture !== future) return@addListener
@@ -284,7 +283,6 @@ class MainActivity : Activity() {
                 connectionAttempts = 0
                 handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
-                connectedController.addListener(controllerListener)
                 if (retryAfterControllerConnection) {
                     retryAfterControllerConnection = false
                     retryCurrentVideo()
@@ -360,7 +358,6 @@ class MainActivity : Activity() {
         var active = controller
         if (active != null && !active.isConnected) {
             active.removeListener(playerListener)
-            active.removeListener(controllerListener)
             controller = null
             controllerFuture = null
             active = null
