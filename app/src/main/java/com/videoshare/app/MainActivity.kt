@@ -300,12 +300,13 @@ class MainActivity : Activity() {
         }
 
         if (videoPrepared && !playbackStarted) {
+            val pending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-            if (preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) &&
-                HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())
-            ) {
+            if (pending && HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
                 handoffResumeElapsedMs = SystemClock.elapsedRealtime()
                 schedulePlaybackIfArmed()
+            } else if (pending) {
+                clearPendingPlaybackStart()
             }
         }
     }
@@ -498,6 +499,8 @@ class MainActivity : Activity() {
         } else if (activeController.playWhenReady) {
             startCommandIssued = true
             attachPlayerSurface()
+            handler.removeCallbacks(playbackStartWatchdog)
+            handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
         } else {
             detachPlayerSurface()
         }
