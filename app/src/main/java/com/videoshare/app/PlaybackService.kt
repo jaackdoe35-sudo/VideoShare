@@ -19,6 +19,7 @@ import androidx.media3.session.MediaSessionService
  * persisted so a system restart can reconstruct the selected video and resume
  * near the last saved position.
  */
+@UnstableApi
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
@@ -83,8 +84,7 @@ class PlaybackService : MediaSessionService() {
         handler.postDelayed(persistState, SAVE_INTERVAL_MS)
     }
 
-    @OptIn(UnstableApi::class)
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
         val isSystemCrashRecovery =
