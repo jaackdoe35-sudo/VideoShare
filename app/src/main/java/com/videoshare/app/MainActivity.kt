@@ -48,8 +48,6 @@ class MainActivity : Activity() {
             player.seekTo(0L)
             player.playWhenReady = true
             player.play()
-            // PlayerView's own shutter remains black until its first frame.
-            blackCover.visibility = View.GONE
         }
     }
 
@@ -77,6 +75,11 @@ class MainActivity : Activity() {
             isClickable = false
             isFocusable = false
         }
+        player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                blackCover.visibility = View.GONE
+            }
+        })
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
 
         blackCover = View(this).apply {
@@ -92,6 +95,8 @@ class MainActivity : Activity() {
         if (!savedUri.isNullOrBlank()) {
             try {
                 prepareVideo(Uri.parse(savedUri))
+                leftAfterPreparing = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getBoolean(KEY_PENDING_START, false)
             } catch (_: Exception) {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_VIDEO_URI).apply()
                 showChooseScreen()
@@ -151,6 +156,7 @@ class MainActivity : Activity() {
         videoPrepared = true
         leftAfterPreparing = false
         playbackStarted = false
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PENDING_START, false).apply()
 
         player.stop()
         player.clearMediaItems()
@@ -168,6 +174,7 @@ class MainActivity : Activity() {
         videoPrepared = false
         playbackStarted = false
         leftAfterPreparing = false
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PENDING_START, false).apply()
         selectedUri = null
         if (::player.isInitialized) {
             player.pause()
@@ -199,13 +206,16 @@ class MainActivity : Activity() {
         // foreground return (the app selected for sharing).
         if (videoPrepared && !playbackStarted) {
             leftAfterPreparing = true
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PENDING_START, true).apply()
         }
     }
 
     override fun onResume() {
         super.onResume()
         activityResumed = true
-        if (videoPrepared && leftAfterPreparing && !playbackStarted) {
+        val pendingStart = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getBoolean(KEY_PENDING_START, false)
+        if (videoPrepared && (leftAfterPreparing || pendingStart) && !playbackStarted) {
             leftAfterPreparing = false
             handler.removeCallbacks(startPlayback)
             handler.postDelayed(startPlayback, START_DELAY_MS)
@@ -233,6 +243,7 @@ class MainActivity : Activity() {
         private const val REQUEST_VIDEO = 410
         private const val PREFS = "videoshare"
         private const val KEY_VIDEO_URI = "selected_video_uri"
+        private const val KEY_PENDING_START = "pending_delayed_start"
         private const val START_DELAY_MS = 3_000L
     }
 }
