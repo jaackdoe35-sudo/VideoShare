@@ -239,7 +239,7 @@ class PlaybackWorkflowTest {
                     Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 )
                 assertNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
-                assertEquals(View.VISIBLE, field(activity, "choosePanel").visibility)
+                assertEquals(View.VISIBLE, (field(activity, "choosePanel") as View).visibility)
             }
         }
     }
