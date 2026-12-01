@@ -400,6 +400,7 @@ class MainActivity : Activity() {
 
     private fun stopPresentation() {
         presenting = false
+        player.pause()
         controls.visibility = View.VISIBLE
         callOverlay.visibility = View.GONE
         handler.removeCallbacks(timerRunnable)
