@@ -2,9 +2,7 @@ package com.videoshare.app
 
 import android.app.Activity
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -13,11 +11,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -25,480 +20,219 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
+/**
+ * VideoShare's only playback screen.
+ *
+ * After a video is selected, the UI is covered by black. When Android brings
+ * the prepared app back to the foreground after the user chooses it in the
+ * screen-sharing picker, playback begins after a short delay.
+ */
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
-    private lateinit var controls: LinearLayout
-    private lateinit var status: TextView
-    private lateinit var presentButton: Button
-    private lateinit var audioButton: Button
-    private lateinit var repeatButton: Button
-    private lateinit var shuffleButton: Button
-    private lateinit var lockButton: Button
-    private lateinit var batteryButton: Button
-    private lateinit var callStyleButton: Button
-    private lateinit var callOverlay: LinearLayout
-    private lateinit var callTimer: TextView
-    private lateinit var prefs: SharedPreferences
+    private lateinit var blackCover: View
+    private lateinit var choosePanel: LinearLayout
     private lateinit var player: ExoPlayer
-    private val playlist = mutableListOf<MediaItem>()
-    private val library = mutableListOf<String>()
-    private val handler = Handler(Looper.getMainLooper())
-    private var presenting = false
-    private var muted = false
-    private var repeatMode = Player.REPEAT_MODE_ALL
-    private var shuffle = false
-    private var locked = false
-    private var batteryMode = false
-    private var callStyle = true
-    private var aspectMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-    private var presentationStartedAt = 0L
 
-    private val timerRunnable = object : Runnable {
-        override fun run() {
-            if (presenting) {
-                val elapsed = ((System.currentTimeMillis() - presentationStartedAt) / 1000L).coerceAtLeast(0L)
-                val minutes = elapsed / 60L
-                val seconds = elapsed % 60L
-                callTimer.text = String.format("%02d:%02d", minutes, seconds)
-                handler.postDelayed(this, 1000L)
-            }
+    private val handler = Handler(Looper.getMainLooper())
+    private var selectedUri: Uri? = null
+    private var videoPrepared = false
+    private var leftAfterPreparing = false
+    private var playbackStarted = false
+    private var activityResumed = false
+
+    private val startPlayback = Runnable {
+        if (activityResumed && videoPrepared && !playbackStarted && selectedUri != null) {
+            playbackStarted = true
+            leftAfterPreparing = false
+            player.seekTo(0L)
+            player.playWhenReady = true
+            player.play()
+            // PlayerView's own shutter remains black until its first frame.
+            blackCover.visibility = View.GONE
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        prefs = getSharedPreferences("videoshare", MODE_PRIVATE)
-        callStyle = prefs.getBoolean("call_style", true)
-        player = ExoPlayer.Builder(this).build()
-        buildUi()
-        restoreLibrary()
-        restoreLastPlaylist()
-    }
 
-    private fun buildUi() {
-        root = FrameLayout(this)
+        root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
         setContentView(root)
+
+        player = ExoPlayer.Builder(this).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = false
+        }
 
         playerView = PlayerView(this).apply {
             player = this@MainActivity.player
             useController = false
-            resizeMode = aspectMode
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             setBackgroundColor(Color.BLACK)
+            setShutterBackgroundColor(Color.BLACK)
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
             isClickable = false
             isFocusable = false
         }
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
 
-        buildCallOverlay()
+        blackCover = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            isClickable = false
+        }
+        root.addView(blackCover, FrameLayout.LayoutParams(-1, -1))
 
-        controls = LinearLayout(this).apply {
+        buildChooseScreen()
+
+        val savedUri = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_VIDEO_URI, null)
+        if (!savedUri.isNullOrBlank()) {
+            try {
+                prepareVideo(Uri.parse(savedUri))
+            } catch (_: Exception) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_VIDEO_URI).apply()
+                showChooseScreen()
+            }
+        } else {
+            showChooseScreen()
+        }
+    }
+
+    private fun buildChooseScreen() {
+        choosePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(36, 28, 36, 28)
-            setBackgroundColor(0xE6000000.toInt())
+            setPadding(32, 32, 32, 32)
+            setBackgroundColor(Color.BLACK)
         }
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        scroll.addView(panel, android.view.ViewGroup.LayoutParams(-1, -2))
 
-        panel.addView(TextView(this).apply {
-            text = "VideoShare"
-            setTextColor(Color.WHITE)
-            textSize = 30f
-            gravity = Gravity.CENTER
-        }, marginParams(0, 0, 0, 12))
-
-        status = TextView(this).apply {
-            text = "Choose a video"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            gravity = Gravity.CENTER
-        }
-        panel.addView(status, marginParams(0, 0, 0, 16))
-
-        panel.addView(Button(this).apply {
+        val chooseButton = Button(this).apply {
             text = "Choose video"
             setOnClickListener { chooseVideo() }
-        }, marginParams(0, 0, 0, 8))
-
-        presentButton = Button(this).apply {
-            text = "Present"
-            setOnClickListener { if (presenting) stopPresentation() else startPresentation() }
         }
-        panel.addView(presentButton, marginParams(0, 0, 0, 8))
-
-        audioButton = Button(this).apply {
-            text = "Mute"
-            setOnClickListener { toggleMute() }
-        }
-        panel.addView(audioButton, marginParams(0, 0, 0, 8))
-
-        repeatButton = Button(this).apply {
-            text = "Repeat: All"
-            setOnClickListener { cycleRepeat() }
-        }
-        panel.addView(repeatButton, marginParams(0, 0, 0, 8))
-
-        shuffleButton = Button(this).apply {
-            text = "Shuffle: Off"
-            setOnClickListener {
-                shuffle = !shuffle
-                player.shuffleModeEnabled = shuffle
-                text = if (shuffle) "Shuffle: On" else "Shuffle: Off"
-            }
-        }
-        panel.addView(shuffleButton, marginParams(0, 0, 0, 8))
-
-        lockButton = Button(this).apply {
-            text = "Presentation Lock: Off"
-            setOnClickListener {
-                locked = !locked
-                text = if (locked) "Presentation Lock: On" else "Presentation Lock: Off"
-            }
-        }
-        panel.addView(lockButton, marginParams(0, 0, 0, 8))
-
-        batteryButton = Button(this).apply {
-            text = "Battery-conscious: Off"
-            setOnClickListener {
-                batteryMode = !batteryMode
-                text = if (batteryMode) "Battery-conscious: On" else "Battery-conscious: Off"
-                if (presenting) applyBrightnessMode()
-            }
-        }
-        panel.addView(batteryButton, marginParams(0, 0, 0, 8))
-
-        callStyleButton = Button(this).apply {
-            text = if (callStyle) "Call-style Preview: On" else "Call-style Preview: Off"
-            setOnClickListener {
-                callStyle = !callStyle
-                prefs.edit().putBoolean("call_style", callStyle).apply()
-                text = if (callStyle) "Call-style Preview: On" else "Call-style Preview: Off"
-                if (presenting) callOverlay.visibility = if (callStyle) View.VISIBLE else View.GONE
-            }
-        }
-        panel.addView(callStyleButton, marginParams(0, 0, 0, 8))
-
-        panel.addView(Button(this).apply {
-            text = "Library"
-            setOnClickListener { showLibrary() }
-        }, marginParams(0, 0, 0, 8))
-
-        panel.addView(Button(this).apply {
-            text = "Aspect: Fit"
-            setOnClickListener {
-                aspectMode = when (aspectMode) {
-                    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
-                playerView.resizeMode = aspectMode
-                text = when (aspectMode) {
-                    AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Aspect: Stretch"
-                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Aspect: Crop"
-                    else -> "Aspect: Fit"
-                }
-            }
-        }, marginParams(0, 0, 0, 8))
-
-        controls.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        root.addView(controls, FrameLayout.LayoutParams(-1, -1))
-    }
-
-    private fun buildCallOverlay() {
-        callOverlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20, 18, 20, 20)
-            setBackgroundColor(Color.TRANSPARENT)
-            visibility = View.GONE
-        }
-
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val identity = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        identity.addView(TextView(this).apply {
-            text = "VideoShare"
-            setTextColor(Color.WHITE)
-            textSize = 17f
-        })
-        val connection = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        connection.addView(TextView(this).apply {
-            text = "●"
-            setTextColor(Color.rgb(76, 220, 110))
-            textSize = 11f
-        })
-        connection.addView(TextView(this).apply {
-            text = " Connected"
-            setTextColor(0xDDFFFFFF.toInt())
-            textSize = 12f
-        })
-        identity.addView(connection)
-        top.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val livePill = TextView(this).apply {
-            text = "  LIVE  "
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            gravity = Gravity.CENTER
-            background = roundedBackground(0xB3000000.toInt(), 18f)
-            setPadding(2, 7, 2, 7)
-        }
-        top.addView(livePill, LinearLayout.LayoutParams(-2, -2))
-        top.addView(TextView(this).apply {
-            text = "  •  "
-            setTextColor(0xCCFFFFFF.toInt())
-            textSize = 13f
-        })
-        callTimer = TextView(this).apply {
-            text = "00:00"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-        }
-        top.addView(callTimer)
-        callOverlay.addView(top, LinearLayout.LayoutParams(-1, -2))
-
-        val spacer = View(this)
-        callOverlay.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
-
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(16, 14, 16, 12)
-            background = roundedBackground(0xB3000000.toInt(), 26f)
-        }
-        bottom.addView(TextView(this).apply {
-            text = "VideoShare Preview"
-            setTextColor(0xEEFFFFFF.toInt())
-            textSize = 12f
-            gravity = Gravity.CENTER
-        })
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        actions.addView(callActionButton(if (muted) "Mic off" else "Mic", 0xCC222222.toInt()) { toggleMute(); updateCallOverlay() })
-        actions.addView(callActionButton("Speaker", 0xCC222222.toInt()) { })
-        actions.addView(callActionButton("End", 0xFFE53935.toInt()) { stopPresentation() })
-        bottom.addView(actions, LinearLayout.LayoutParams(-1, -2))
-        callOverlay.addView(bottom, LinearLayout.LayoutParams(-1, -2))
-
-        val lp = FrameLayout.LayoutParams(-1, -1)
-        root.addView(callOverlay, lp)
-    }
-
-    private fun callActionButton(label: String, color: Int, action: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            gravity = Gravity.CENTER
-            background = roundedBackground(color, 28f)
-            setPadding(22, 13, 22, 13)
-            setOnClickListener { action() }
-            val lp = LinearLayout.LayoutParams(0, -2, 1f)
-            lp.setMargins(6, 10, 6, 2)
-            layoutParams = lp
-        }
-    }
-
-    private fun updateCallOverlay() {
-        if (callOverlay.childCount > 1) {
-            val bottom = callOverlay.getChildAt(callOverlay.childCount - 1) as? LinearLayout ?: return
-            val actions = bottom.getChildAt(1) as? LinearLayout ?: return
-            val mic = actions.getChildAt(0) as? TextView ?: return
-            mic.text = if (muted) "Mic off" else "Mic"
-        }
-    }
-
-    private fun roundedBackground(color: Int, radius: Float): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = radius
-        }
-    }
-
-    private fun marginParams(l: Int, t: Int, r: Int, b: Int): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(-1, -2).apply { setMargins(l, t, r, b) }
+        choosePanel.addView(chooseButton, LinearLayout.LayoutParams(-1, -2))
+        root.addView(choosePanel, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun chooseVideo() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "video/*"
             addCategory(Intent.CATEGORY_OPENABLE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }, 100)
+        }
+        startActivityForResult(intent, REQUEST_VIDEO)
     }
 
-    @Deprecated("Deprecated in Android API 30; retained for compatibility with this simple activity")
+    @Deprecated("Retained for compatibility with the app's current Activity-based file picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 100 || resultCode != RESULT_OK) return
+        if (requestCode != REQUEST_VIDEO || resultCode != RESULT_OK) return
+
         val uri = data?.data ?: return
-        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-        addToLibrary(uri)
-        setPlaylist(listOf(uri.toString()))
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // Some document providers grant only temporary access. Playback can
+            // still work for this process; the next launch may require reselecting.
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VIDEO_URI, uri.toString())
+            .apply()
+        prepareVideo(uri)
     }
 
-    private fun addToLibrary(uri: Uri) {
-        val raw = uri.toString()
-        if (!library.contains(raw)) library.add(raw)
-        saveLibrary()
-    }
+    private fun prepareVideo(uri: Uri) {
+        handler.removeCallbacks(startPlayback)
+        selectedUri = uri
+        videoPrepared = true
+        leftAfterPreparing = false
+        playbackStarted = false
 
-    private fun setPlaylist(uris: List<String>) {
-        playlist.clear()
-        playlist.addAll(uris.map { MediaItem.fromUri(Uri.parse(it)) })
-        player.setMediaItems(playlist)
-        player.repeatMode = repeatMode
-        player.shuffleModeEnabled = shuffle
+        player.stop()
+        player.clearMediaItems()
+        player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
-        status.text = if (uris.size == 1) "1 video selected" else "${uris.size} videos selected"
-        prefs.edit().putString("last_playlist", uris.joinToString("\n")).apply()
+        player.pause()
+
+        blackCover.visibility = View.VISIBLE
+        choosePanel.visibility = View.GONE
+        enterImmersiveMode()
     }
 
-    private fun restoreLibrary() {
-        library.clear()
-        prefs.getStringSet("library", emptySet())?.let { library.addAll(it) }
-    }
-
-    private fun saveLibrary() {
-        prefs.edit().putStringSet("library", library.toSet()).apply()
-    }
-
-    private fun restoreLastPlaylist() {
-        val raw = prefs.getString("last_playlist", null) ?: return
-        val uris = raw.split('\n').filter { it.isNotBlank() }
-        if (uris.isNotEmpty()) setPlaylist(uris)
-    }
-
-    private fun startPresentation() {
-        if (playlist.isEmpty()) {
-            Toast.makeText(this, "Choose a video first", Toast.LENGTH_SHORT).show()
-            return
+    private fun showChooseScreen() {
+        handler.removeCallbacks(startPlayback)
+        videoPrepared = false
+        playbackStarted = false
+        leftAfterPreparing = false
+        selectedUri = null
+        if (::player.isInitialized) {
+            player.pause()
+            player.clearMediaItems()
         }
-        presenting = true
-        presentationStartedAt = System.currentTimeMillis()
-        controls.visibility = View.GONE
-        callOverlay.visibility = if (callStyle) View.VISIBLE else View.GONE
-        playerView.useController = false
-        player.playWhenReady = true
-        player.play()
-        applyBrightnessMode()
-        setImmersive()
-        handler.post(timerRunnable)
-    }
-
-    private fun stopPresentation() {
-        presenting = false
-        controls.visibility = View.VISIBLE
-        callOverlay.visibility = View.GONE
-        handler.removeCallbacks(timerRunnable)
-        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        clearImmersive()
-    }
-
-    private fun toggleMute() {
-        muted = !muted
-        player.volume = if (muted) 0f else 1f
-        audioButton.text = if (muted) "Unmute" else "Mute"
-        updateCallOverlay()
-    }
-
-    private fun cycleRepeat() {
-        repeatMode = when (repeatMode) {
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF
-            else -> Player.REPEAT_MODE_ALL
-        }
-        player.repeatMode = repeatMode
-        repeatButton.text = when (repeatMode) {
-            Player.REPEAT_MODE_ONE -> "Repeat: One"
-            Player.REPEAT_MODE_OFF -> "Repeat: Off"
-            else -> "Repeat: All"
-        }
-    }
-
-    private fun applyBrightnessMode() {
-        window.attributes = window.attributes.apply {
-            screenBrightness = if (batteryMode) 0.35f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun setImmersive() {
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-    }
-
-    @Suppress("DEPRECATION")
-    private fun clearImmersive() {
+        blackCover.visibility = View.GONE
+        choosePanel.visibility = View.VISIBLE
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
     }
 
-    private fun showLibrary() {
-        if (library.isEmpty()) {
-            Toast.makeText(this, "Your library is empty", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20, 8, 20, 4)
-        }
-        val search = EditText(this).apply {
-            hint = "Search videos"
-            setSingleLine(true)
-        }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        outer.addView(search)
-        outer.addView(list)
-
-        fun refresh(query: String) {
-            list.removeAllViews()
-            library.filter {
-                Uri.parse(it).lastPathSegment.orEmpty().contains(query, true)
-            }.forEach { raw ->
-                list.addView(Button(this).apply {
-                    text = Uri.parse(raw).lastPathSegment.orEmpty()
-                    setOnClickListener { setPlaylist(listOf(raw)) }
-                })
-            }
-        }
-        search.addTextChangedListener(SimpleTextWatcher { refresh(it) })
-        refresh("")
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Video Library")
-            .setView(outer)
-            .setNegativeButton("Close", null)
-            .show()
+    private fun enterImmersiveMode() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
     }
 
     override fun onPause() {
         super.onPause()
+        activityResumed = false
+        handler.removeCallbacks(startPlayback)
+
+        // The file picker is opened before a video is prepared, so it cannot
+        // arm playback. Once prepared, leaving for WhatsApp arms the next
+        // foreground return (the app selected for sharing).
+        if (videoPrepared && !playbackStarted) {
+            leftAfterPreparing = true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+        if (videoPrepared && leftAfterPreparing && !playbackStarted) {
+            leftAfterPreparing = false
+            handler.removeCallbacks(startPlayback)
+            handler.postDelayed(startPlayback, START_DELAY_MS)
+        }
+        if (videoPrepared) enterImmersiveMode()
+    }
+
+    @Deprecated("Use the system back dispatcher when migrating to AndroidX")
+    override fun onBackPressed() {
+        if (videoPrepared) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_VIDEO_URI).apply()
+            showChooseScreen()
+        } else {
+            super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(timerRunnable)
+        handler.removeCallbacks(startPlayback)
         player.release()
         super.onDestroy()
     }
 
-    private class SimpleTextWatcher(private val callback: (String) -> Unit) : android.text.TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { callback(s?.toString().orEmpty()) }
-        override fun afterTextChanged(s: android.text.Editable?) = Unit
+    companion object {
+        private const val REQUEST_VIDEO = 410
+        private const val PREFS = "videoshare"
+        private const val KEY_VIDEO_URI = "selected_video_uri"
+        private const val START_DELAY_MS = 3_000L
     }
 }
