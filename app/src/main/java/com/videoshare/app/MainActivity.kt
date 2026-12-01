@@ -66,6 +66,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private val playbackStartWatchdog = Runnable {
+        if (!startCommandIssued || playbackStarted) return@Runnable
+        startCommandIssued = false
+        firstFrameRendered = false
+        clearPendingPlaybackStart()
+        handoffResumeElapsedMs = null
+        controller?.pause()
+        preferences.edit()
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "PLAYBACK_START_TIMEOUT")
+            .apply()
+        if (activityResumed) showPlaybackErrorDialog("PLAYBACK_START_TIMEOUT")
+    }
+
     private val controllerListener = object : MediaController.Listener {
         override fun onDisconnected(disconnectedController: MediaController) {
             if (controller !== disconnectedController) return
@@ -78,6 +92,7 @@ class MainActivity : Activity() {
             playbackStarted = false
             firstFrameRendered = false
             startCommandIssued = false
+            handler.removeCallbacks(playbackStartWatchdog)
             detachPlayerSurface()
             if (videoPrepared && ::blackCover.isInitialized) {
                 blackCover.visibility = View.VISIBLE
@@ -110,6 +125,7 @@ class MainActivity : Activity() {
                 .apply()
             if (isPlaying) {
                 startCommandIssued = false
+                handler.removeCallbacks(playbackStartWatchdog)
                 clearPendingPlaybackStart()
                 handoffResumeElapsedMs = null
                 attachPlayerSurface()
@@ -124,6 +140,7 @@ class MainActivity : Activity() {
             playbackStarted = false
             firstFrameRendered = false
             startCommandIssued = false
+            handler.removeCallbacks(playbackStartWatchdog)
             clearPendingPlaybackStart()
             handoffResumeElapsedMs = null
             preferences.edit()
@@ -141,6 +158,7 @@ class MainActivity : Activity() {
             } else if (controller?.isPlaying != true) {
                 playbackStarted = false
                 startCommandIssued = false
+                handler.removeCallbacks(playbackStartWatchdog)
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                     .apply()
@@ -201,6 +219,8 @@ class MainActivity : Activity() {
             startCommandIssued = true
             activeController.seekTo(0L)
             activeController.play()
+            handler.removeCallbacks(playbackStartWatchdog)
+            handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
         } catch (error: Exception) {
             startCommandIssued = false
             handleControllerCommandFailure(activeController, error)
@@ -217,6 +237,7 @@ class MainActivity : Activity() {
             controllerFuture = null
         }
         startCommandIssued = false
+        handler.removeCallbacks(playbackStartWatchdog)
         playbackStarted = false
         firstFrameRendered = false
         detachPlayerSurface()
@@ -401,6 +422,11 @@ class MainActivity : Activity() {
     private fun retryCurrentVideo() {
         val uri = selectedUri ?: return
         handler.removeCallbacks(startPlayback)
+        handler.removeCallbacks(playbackStartWatchdog)
+        startCommandIssued = false
+        firstFrameRendered = false
+        clearPendingPlaybackStart()
+        handoffResumeElapsedMs = null
         startCommandIssued = false
         firstFrameRendered = false
         clearPendingPlaybackStart()
@@ -564,6 +590,9 @@ class MainActivity : Activity() {
 
     private fun prepareVideo(uri: Uri) {
         handler.removeCallbacks(startPlayback)
+        handler.removeCallbacks(playbackStartWatchdog)
+        startCommandIssued = false
+        firstFrameRendered = false
         handoffResumeElapsedMs = null
         startCommandIssued = false
         firstFrameRendered = false
@@ -656,6 +685,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
+        handler.removeCallbacks(playbackStartWatchdog)
         handoffResumeElapsedMs = null
         startCommandIssued = false
         playbackErrorDialog?.dismiss()
@@ -665,5 +695,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_VIDEO = 410
+        private const val PLAYBACK_START_TIMEOUT_MS = 15_000L
     }
 }
