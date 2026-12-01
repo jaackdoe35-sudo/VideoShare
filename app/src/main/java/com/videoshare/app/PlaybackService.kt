@@ -124,9 +124,13 @@ class PlaybackService : MediaSessionService() {
 
         val currentItem = player.currentMediaItem
         if (currentItem == null) {
+            // An empty player can be a short-lived state while MainActivity is
+            // reconnecting or has persisted a newly selected URI but has not
+            // yet sent setMediaItem() through its MediaController. Never erase
+            // the durable selection merely because this service has no item.
+            // The explicit Back/clear-selection action in MainActivity owns
+            // deletion of KEY_VIDEO_URI and KEY_POSITION_MS.
             preferences.edit()
-                .remove(PlaybackStateStore.KEY_VIDEO_URI)
-                .remove(PlaybackStateStore.KEY_POSITION_MS)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .apply()
             return
