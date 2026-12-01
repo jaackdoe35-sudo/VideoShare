@@ -86,8 +86,10 @@ class MainActivity : Activity() {
                 playbackStarted = true
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                    .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
                     .apply()
+                handoffResumeElapsedMs = null
                 attachPlayerSurface()
             }
         }
@@ -100,6 +102,15 @@ class MainActivity : Activity() {
             activityResumed && videoPrepared && !playbackStarted &&
             activeController != null && uri != null && activeController.mediaItemCount > 0
         ) {
+            val currentUri = activeController.currentMediaItem?.localConfiguration?.uri?.toString()
+            if (currentUri != uri.toString()) {
+                preferences.edit()
+                    .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "SELECTED_MEDIA_MISMATCH")
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                    .apply()
+                showPlaybackErrorDialog("SELECTED_MEDIA_MISMATCH")
+                return@Runnable
+            }
             blackCover.visibility = View.VISIBLE
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
@@ -482,6 +493,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(startPlayback)
+        handler.removeCallbacks(retryControllerConnection)
+        playbackErrorDialog?.dismiss()
+        connectionErrorDialog?.dismiss()
         super.onDestroy()
     }
 
