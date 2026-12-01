@@ -137,8 +137,12 @@ class PlaybackService : MediaSessionService() {
 
         val position = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .coerceAtLeast(0L)
+        // A pending foreground handoff must be started by MainActivity only
+        // after its three-second foreground-return delay. Do not auto-resume
+        // the service ahead of that user-visible handoff.
+        val pendingHandoff = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
         resumeAfterServiceRecovery =
-            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) && !pendingHandoff
         player.setMediaItem(MediaItem.fromUri(uri), position)
         player.prepare()
     }
