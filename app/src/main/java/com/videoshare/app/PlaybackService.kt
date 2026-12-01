@@ -82,7 +82,11 @@ class PlaybackService : MediaSessionService() {
         handler.postDelayed(persistState, SAVE_INTERVAL_MS)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession {
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        // The service is exported for Android's trusted media controls. Do not
+        // expose the local player's controls or selected media to arbitrary apps.
+        if (!controllerInfo.isTrusted) return null
+
         if (resumeAfterServiceRecovery && !recoveryPlayScheduled) {
             recoveryPlayScheduled = true
             handler.post {
@@ -105,9 +109,10 @@ class PlaybackService : MediaSessionService() {
         resumeAfterServiceRecovery =
             preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
 
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(savedUri)))
+        // Set the recovery position as part of the media item before prepare,
+        // avoiding a transient prepare-at-zero state racing the checkpoint task.
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(savedUri)), position)
         player.prepare()
-        if (position > 0L) player.seekTo(position)
     }
 
     private fun persistPlaybackState() {
