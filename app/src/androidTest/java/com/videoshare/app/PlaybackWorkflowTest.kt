@@ -1,0 +1,345 @@
+package com.videoshare.app
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Base64
+import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Emulator integration tests for the selected-video / foreground-handoff workflow. */
+@OptIn(UnstableApi::class)
+@RunWith(AndroidJUnit4::class)
+class PlaybackWorkflowTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val targetContext get() = instrumentation.targetContext
+    private val preferences get() = PlaybackStateStore.preferences(targetContext)
+
+    @Before
+    fun resetPlaybackState() {
+        targetContext.stopService(Intent(targetContext, PlaybackService::class.java))
+        preferences.edit().clear().commit()
+    }
+
+    @After
+    fun stopPlaybackAndClearState() {
+        targetContext.stopService(Intent(targetContext, PlaybackService::class.java))
+        preferences.edit().clear().commit()
+        File(targetContext.cacheDir, FIXTURE_NAME).delete()
+        File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
+    }
+
+    @Test
+    fun selectedLocalUriIsPreparedPausedAndCovered() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            val uri = prepareSelectedVideo(scenario)
+            await("selected media becomes ready") {
+                mediaItemCount(scenario) == 1 && playbackState(scenario) == Player.STATE_READY
+            }
+            scenario.onActivity { activity ->
+                val controller = field(activity, "controller") as MediaController
+                assertEquals(uri.toString(), preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
+                assertEquals(uri, controller.currentMediaItem?.localConfiguration?.uri)
+                assertFalse(controller.playWhenReady)
+                assertFalse(controller.isPlaying)
+                assertEquals(View.VISIBLE, field(activity, "blackCover").visibility)
+                assertNull((field(activity, "playerView") as androidx.media3.ui.PlayerView).player)
+            }
+        }
+    }
+
+    @Test
+    fun foregroundReturnWaitsThreeSecondsAndSeeksBackToZero() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+
+            // Move away from the beginning: the handoff must issue a fresh seek to 0.
+            val seekedToZero = AtomicBoolean(false)
+            scenario.onActivity { activity ->
+                val controller = field(activity, "controller") as MediaController
+                controller.seekTo(1_600L)
+                controller.pause()
+                controller.addListener(object : Player.Listener {
+                    override fun onPositionDiscontinuity(
+                        oldPosition: Player.PositionInfo,
+                        newPosition: Player.PositionInfo,
+                        reason: Int
+                    ) {
+                        if (newPosition.positionMs == 0L) seekedToZero.set(true)
+                    }
+                })
+            }
+            await("pre-handoff seek completes") { currentPosition(scenario) >= 1_300L }
+
+            val resumedAt = armForegroundReturn(scenario)
+            SystemClock.sleep(1_600L)
+            assertFalse("Playback started before the three-second delay", isPlaying(scenario))
+            await("delayed playback starts", timeoutMs = 6_000L) { isPlaying(scenario) }
+            assertTrue("Playback started before three seconds elapsed", SystemClock.elapsedRealtime() - resumedAt >= 2_800L)
+            assertTrue("The foreground handoff did not seek the selected media to timestamp zero", seekedToZero.get())
+            assertTrue("Playback position should still be near the beginning", currentPosition(scenario) < 1_000L)
+        }
+    }
+
+    @Test
+    fun blackCoverStaysUntilTheFirstFrameIsRendered() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+            scenario.onActivity { activity ->
+                assertEquals(View.VISIBLE, field(activity, "blackCover").visibility)
+                assertFalse((field(activity, "controller") as MediaController).isPlaying)
+            }
+
+            armForegroundReturn(scenario)
+            await("first frame is rendered and cover is removed", timeoutMs = 8_000L) {
+                scenarioField<Boolean>(scenario, "firstFrameRendered") && coverVisibility(scenario) == View.GONE
+            }
+            assertTrue(isPlaying(scenario))
+        }
+    }
+
+    @Test
+    fun selectedVideoLoopsContinuously() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+            armForegroundReturn(scenario)
+            await("playback starts", timeoutMs = 8_000L) { isPlaying(scenario) }
+            await("playback approaches the end of the fixture", timeoutMs = 6_000L) {
+                currentPosition(scenario) > 2_400L
+            }
+            await("playback wraps to the beginning", timeoutMs = 6_000L) {
+                isPlaying(scenario) && currentPosition(scenario) < 650L
+            }
+            assertTrue("Playback stopped instead of repeating", isPlaying(scenario))
+        }
+    }
+
+    @Test
+    fun disconnectedControllerReconnectsAndRetriesTheSelectedMedia() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+            var oldController: MediaController? = null
+            scenario.onActivity { activity ->
+                // Drive the callback Media3 sends when its session connection is lost.
+                // Arm the existing reconnect-retry branch so this fixture URI does not need a
+                // document-picker persistable grant after the simulated reconnection.
+                setField(activity, "retryAfterControllerConnection", true)
+                oldController = field(activity, "controller") as MediaController
+                val listener = field(activity, "controllerListener") as MediaController.Listener
+                listener.onDisconnected(oldController!!)
+                assertNull(field(activity, "controller"))
+            }
+
+            await("a new controller reconnects and retries the selected URI", timeoutMs = 12_000L) {
+                val replacement = controllerOrNull(scenario)
+                replacement != null && replacement !== oldController && isConnected(scenario) && isPlaying(scenario)
+            }
+            assertNotSame(oldController, controllerOrNull(scenario))
+            assertEquals(1, mediaItemCount(scenario))
+            assertTrue(isPlaying(scenario))
+        }
+    }
+
+    @Test
+    fun invalidMediaUriRecordsPlaybackErrorAndDoesNotClaimSuccess() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            val missing = Uri.fromFile(File(targetContext.cacheDir, MISSING_FIXTURE_NAME))
+            invokePrepareVideo(scenario, missing)
+            await("unreadable source produces a recorded playback error", timeoutMs = 8_000L) {
+                !preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+            }
+            assertFalse("An unreadable source must not be reported as playing", isPlaying(scenario))
+            assertEquals(missing.toString(), preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
+        }
+    }
+
+    @Test
+    fun playbackStartWatchdogRecordsTimeoutAndClearsPendingStart() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            scenario.onActivity { activity ->
+                setField(activity, "startCommandIssued", true)
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+                    .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
+                    .apply()
+                (field(activity, "playbackStartWatchdog") as Runnable).run()
+            }
+            assertEquals("PLAYBACK_START_TIMEOUT", preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null))
+            assertFalse(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            scenario.onActivity { activity ->
+                assertFalse(field(activity, "startCommandIssued") as Boolean)
+            }
+        }
+    }
+
+    @Test
+    fun repeatedForegroundInterruptionsRestartTheFullDelayWithoutStartingEarly() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+
+            repeat(2) {
+                armForegroundReturn(scenario)
+                SystemClock.sleep(850L)
+                assertFalse("Playback started during an interrupted handoff", isPlaying(scenario))
+                scenario.moveToState(Lifecycle.State.STARTED)
+                assertTrue(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            }
+
+            val resumedAt = SystemClock.elapsedRealtime()
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            SystemClock.sleep(1_700L)
+            assertFalse("Repeated return should restart the three-second delay", isPlaying(scenario))
+            await("playback starts after the final uninterrupted foreground return", timeoutMs = 5_000L) {
+                isPlaying(scenario)
+            }
+            assertTrue(SystemClock.elapsedRealtime() - resumedAt >= 2_800L)
+        }
+    }
+
+    @Test
+    fun activityRejectsASelectionWithoutPersistableReadGrant() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val uri = Uri.parse("content://example.invalid/videos/without-grant")
+            scenario.onActivity { activity ->
+                activity.onActivityResult(
+                    REQUEST_VIDEO,
+                    Activity.RESULT_OK,
+                    Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                )
+                assertNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
+                assertEquals(View.VISIBLE, field(activity, "choosePanel").visibility)
+            }
+        }
+    }
+
+    private fun prepareSelectedVideo(scenario: ActivityScenario<MainActivity>): Uri {
+        val file = File(targetContext.cacheDir, FIXTURE_NAME)
+        val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
+            .bufferedReader(Charsets.US_ASCII).use { it.readText() }
+        file.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
+        val uri = Uri.fromFile(file)
+        invokePrepareVideo(scenario, uri)
+        return uri
+    }
+
+    private fun invokePrepareVideo(scenario: ActivityScenario<MainActivity>, uri: Uri) {
+        scenario.onActivity { activity ->
+            val method = MainActivity::class.java.getDeclaredMethod("prepareVideo", Uri::class.java)
+            method.isAccessible = true
+            method.invoke(activity, uri)
+        }
+    }
+
+    private fun armForegroundReturn(scenario: ActivityScenario<MainActivity>): Long {
+        scenario.moveToState(Lifecycle.State.STARTED)
+        assertTrue("onPause should persist the pending handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        return SystemClock.elapsedRealtime()
+    }
+
+    private fun awaitController(scenario: ActivityScenario<MainActivity>) {
+        await("MediaController connection", timeoutMs = 12_000L) { isConnected(scenario) }
+    }
+
+    private fun controllerOrNull(scenario: ActivityScenario<MainActivity>): MediaController? =
+        scenarioFieldOrNull(scenario, "controller")
+
+    private fun isConnected(scenario: ActivityScenario<MainActivity>): Boolean =
+        withController(scenario) { it?.isConnected == true }
+
+    private fun isPlaying(scenario: ActivityScenario<MainActivity>): Boolean =
+        withController(scenario) { it?.isPlaying == true }
+
+    private fun playbackState(scenario: ActivityScenario<MainActivity>): Int =
+        withController(scenario) { it?.playbackState ?: Player.STATE_IDLE }
+
+    private fun mediaItemCount(scenario: ActivityScenario<MainActivity>): Int =
+        withController(scenario) { it?.mediaItemCount ?: 0 }
+
+    private fun currentPosition(scenario: ActivityScenario<MainActivity>): Long =
+        withController(scenario) { it?.currentPosition ?: -1L }
+
+    private fun <T> withController(
+        scenario: ActivityScenario<MainActivity>,
+        action: (MediaController?) -> T
+    ): T {
+        var result: T? = null
+        scenario.onActivity { activity ->
+            result = action(field(activity, "controller") as? MediaController)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    private fun coverVisibility(scenario: ActivityScenario<MainActivity>): Int =
+        scenarioField<View>(scenario, "blackCover").visibility
+
+    private fun <T> scenarioField(scenario: ActivityScenario<MainActivity>, name: String): T =
+        requireNotNull(scenarioFieldOrNull<T>(scenario, name))
+
+    private fun <T> scenarioFieldOrNull(scenario: ActivityScenario<MainActivity>, name: String): T? {
+        var value: T? = null
+        scenario.onActivity { activity -> value = field(activity, name) as T? }
+        return value
+    }
+
+    private fun field(activity: MainActivity, name: String): Any? =
+        MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(activity)
+
+    private fun setField(activity: MainActivity, name: String, value: Any?) {
+        MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.set(activity, value)
+    }
+
+    private fun await(
+        description: String,
+        timeoutMs: Long = 5_000L,
+        condition: () -> Boolean
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            instrumentation.waitForIdleSync()
+            if (condition()) return
+            SystemClock.sleep(40L)
+        }
+        assertTrue("Timed out waiting for: $description", condition())
+    }
+
+    companion object {
+        private const val FIXTURE_NAME = "videoshare-handoff-fixture.mp4"
+        private const val MISSING_FIXTURE_NAME = "videoshare-missing-fixture.mp4"
+        private const val FIXTURE_ASSET = "handoff_fixture.mp4.b64"
+        private const val REQUEST_VIDEO = 410
+    }
+}
