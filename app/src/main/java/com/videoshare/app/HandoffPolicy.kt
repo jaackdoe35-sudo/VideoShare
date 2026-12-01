@@ -1,15 +1,25 @@
 package com.videoshare.app
 
 /**
- * Timing policy for the WhatsApp app-sharing foreground handoff.
+ * Pure timing and lifecycle decisions for the WhatsApp app-sharing handoff.
  *
  * Android does not identify WhatsApp as the source of an Activity resume.
- * The app therefore uses its return to the foreground as the requested
- * handoff signal, while bounding how long a pending handoff remains valid.
+ * The Activity uses a foreground return as the requested handoff signal and
+ * keeps the pending request durable across controller/service reconnections.
  */
 internal object HandoffPolicy {
     const val START_DELAY_MS = 3_000L
     const val MAX_PENDING_AGE_MS = 30 * 60 * 1_000L
+
+    private val CONTROLLER_RETRY_DELAYS_MS = longArrayOf(
+        500L,
+        1_500L,
+        3_000L,
+        5_000L
+    )
+
+    fun shouldArmPendingStart(videoPrepared: Boolean, playbackStarted: Boolean): Boolean =
+        videoPrepared && !playbackStarted
 
     fun remainingStartDelayMs(resumedAtElapsedMs: Long, nowElapsedMs: Long): Long {
         if (resumedAtElapsedMs <= 0L || nowElapsedMs < resumedAtElapsedMs) {
@@ -21,5 +31,10 @@ internal object HandoffPolicy {
     fun isPendingFresh(pendingAtWallClockMs: Long, nowWallClockMs: Long): Boolean {
         if (pendingAtWallClockMs <= 0L || nowWallClockMs < pendingAtWallClockMs) return false
         return nowWallClockMs - pendingAtWallClockMs <= MAX_PENDING_AGE_MS
+    }
+
+    fun controllerRetryDelayMs(attempt: Int): Long? {
+        if (attempt <= 0 || attempt > CONTROLLER_RETRY_DELAYS_MS.size) return null
+        return CONTROLLER_RETRY_DELAYS_MS[attempt - 1]
     }
 }
