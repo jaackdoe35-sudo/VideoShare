@@ -88,14 +88,18 @@ class MainActivity : Activity() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            playbackStarted = isPlaying
+            preferences.edit()
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
+                .apply()
             if (isPlaying) {
-                playbackStarted = true
                 preferences.edit()
-                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
                     .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
                     .remove(PlaybackStateStore.KEY_PENDING_START_AT)
                     .apply()
                 attachPlayerSurface()
+            } else {
+                detachPlayerSurface()
             }
         }
 
@@ -112,9 +116,13 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (playWhenReady) {
-                playbackStarted = true
-                attachPlayerSurface()
+            // playWhenReady records intent; isPlaying confirms actual playback.
+            if (!playWhenReady && controller?.isPlaying != true) {
+                playbackStarted = false
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                    .apply()
+                detachPlayerSurface()
             }
         }
     }
@@ -391,7 +399,7 @@ class MainActivity : Activity() {
             activeController.prepare()
             activeController.pause()
         }
-        playbackStarted = activeController.playWhenReady
+        playbackStarted = activeController.isPlaying
         if (playbackStarted) {
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
@@ -406,7 +414,7 @@ class MainActivity : Activity() {
 
     private fun attachPlayerSurface() {
         val activeController = controller ?: return
-        if (!playbackStarted || !activeController.playWhenReady) return
+        if (!playbackStarted || !activeController.isPlaying) return
         if (playerView.player !== activeController) playerView.player = activeController
     }
 
