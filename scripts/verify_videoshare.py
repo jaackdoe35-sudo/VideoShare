@@ -40,6 +40,18 @@ def main() -> int:
     )
     require("android.permission.INTERNET" not in permissions,
             "The local-video player does not request network access")
+    require(application.attrib.get(ANDROID + "icon") == "@mipmap/ic_launcher",
+            "Application uses the custom launcher icon")
+    require(application.attrib.get(ANDROID + "roundIcon") == "@mipmap/ic_launcher_round",
+            "Application uses the custom round launcher icon")
+    require((ROOT / "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").is_file(),
+            "Adaptive launcher icon resource exists")
+    require((ROOT / "app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml").is_file(),
+            "Adaptive round launcher icon resource exists")
+    require((ROOT / "app/src/main/res/drawable/ic_launcher_foreground.xml").is_file(),
+            "Custom launcher foreground vector exists")
+    require((ROOT / "app/src/main/res/values/colors.xml").is_file(),
+            "Custom launcher background color exists")
 
     service = next(
         (node for node in application.findall("service")
