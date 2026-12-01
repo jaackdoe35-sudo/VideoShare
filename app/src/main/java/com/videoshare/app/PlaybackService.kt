@@ -99,11 +99,11 @@ class PlaybackService : MediaSessionService() {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
         // The fallback package name is also the legacy MediaSessionService interface
-        // name, so require Media3's explicit crash-recovery connection hint as well.
+        // name, so require Media3's explicit media-button fallback hint as well.
         val controllerInfoType = controllerInfo.connectionHints.getString(
             MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
         )
-        val isSystemCrashRecovery = SessionAccessPolicy.isCrashRecovery(
+        val isSystemCrashRecovery = SessionAccessPolicy.isMediaButtonFallback(
             controllerInfo.packageName,
             controllerInfoType
         )
@@ -215,10 +215,10 @@ class PlaybackService : MediaSessionService() {
 /** Restricts the exported MediaSessionService to trusted clients and real crash recovery. */
 internal object SessionAccessPolicy {
     private const val FALLBACK_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
-    private const val CRASH_RECOVERY_TYPE = "androidx.media3.session.sticky.crash"
+    private const val MEDIA_BUTTON_FALLBACK_TYPE = "android.intent.action.MEDIA_BUTTON"
 
     fun isCrashRecovery(packageName: String, controllerInfoType: String?): Boolean =
-        packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == CRASH_RECOVERY_TYPE
+        packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == MEDIA_BUTTON_FALLBACK_TYPE
 
     fun isAllowed(
         isTrusted: Boolean,
