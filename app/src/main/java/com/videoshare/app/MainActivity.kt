@@ -45,6 +45,7 @@ class MainActivity : Activity() {
         if (activityResumed && videoPrepared && !playbackStarted && selectedUri != null) {
             playbackStarted = true
             leftAfterPreparing = false
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PENDING_START, false).apply()
             player.seekTo(0L)
             player.playWhenReady = true
             player.play()
