@@ -145,8 +145,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        if (preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) && handoffResumeElapsedMs == null) handoffResumeElapsedMs = SystemClock.elapsedRealtime()
+        if (videoPrepared) { enterImmersiveMode(); showSavedPlaybackErrorIfNeeded() }
         schedulePlaybackIfArmed()
-        if (videoPrepared) enterImmersiveMode()
     }
 
     override fun onPause() {
