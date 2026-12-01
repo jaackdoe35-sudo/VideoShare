@@ -268,11 +268,20 @@ class MainActivity : Activity() {
         }
         startCommandIssued = false
         handler.removeCallbacks(playbackStartWatchdog)
+        cancelFirstFrameWatchdog()
         playbackStarted = false
         firstFrameRendered = false
+        clearPendingPlaybackStart()
+        handoffResumeElapsedMs = null
         detachPlayerSurface()
         blackCover.visibility = View.VISIBLE
+        val detail = "CONTROLLER_COMMAND_FAILED: " + error.javaClass.simpleName
+        preferences.edit()
+            .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, detail)
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .apply()
         scheduleControllerRetry(error)
+        if (activityResumed) showPlaybackErrorDialog(detail)
     }
 
     private fun clearPendingPlaybackStart() {
@@ -617,6 +626,7 @@ class MainActivity : Activity() {
             return
         }
         if (!hasPersistedReadPermission(uri)) {
+            releasePersistedReadPermission(uri)
             showSelectionAccessError()
             return
         }
