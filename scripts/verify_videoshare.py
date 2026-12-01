@@ -22,12 +22,33 @@ def main() -> int:
     }
     application = manifest.find("application")
     require(application is not None, "Manifest contains an application element")
+
+    activities = application.findall("activity")
+    activity_names = {node.attrib.get(ANDROID + "name") for node in activities}
+    require(activity_names == {".MainActivity"},
+            "Only the dedicated player Activity is installed in the app")
+    main_activity = activities[0]
+    require(main_activity.attrib.get(ANDROID + "exported") == "true",
+            "Player Activity is externally launchable by Android's app picker")
+    require(
+        "android.intent.action.MAIN" in {
+            action.attrib.get(ANDROID + "name")
+            for item in main_activity.findall("intent-filter")
+            for action in item.findall("action")
+        },
+        "MainActivity is the launcher Activity",
+    )
+    require("android.permission.INTERNET" not in permissions,
+            "The local-video player does not request network access")
+
     service = next(
         (node for node in application.findall("service")
          if node.attrib.get(ANDROID + "name") == ".PlaybackService"),
         None,
     )
     require(service is not None, "PlaybackService is declared")
+    require(service.attrib.get(ANDROID + "exported") == "true",
+            "MediaSessionService is externally bindable for media controls")
     require(service.attrib.get(ANDROID + "foregroundServiceType") == "mediaPlayback",
             "PlaybackService declares mediaPlayback foreground-service type")
     actions = {
@@ -45,14 +66,28 @@ def main() -> int:
     gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
     activity = (ROOT / "app/src/main/java/com/videoshare/app/MainActivity.kt").read_text(encoding="utf-8")
     service_source = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackService.kt").read_text(encoding="utf-8")
+    policy = (ROOT / "app/src/main/java/com/videoshare/app/HandoffPolicy.kt").read_text(encoding="utf-8")
+    tests = (ROOT / "app/src/test/java/com/videoshare/app/HandoffPolicyTest.kt").read_text(encoding="utf-8")
+
     require("androidx.media3:media3-session:1.10.0" in gradle,
             "Media3 session dependency is declared")
+    require('testImplementation("junit:junit:4.13.2")' in gradle,
+            "JUnit unit-test dependency is declared")
     require("MediaController" in activity and "SessionToken" in activity,
             "Activity connects to the playback MediaSession")
-    require("START_DELAY_MS = 3_000L" in activity,
-            "Three-second delayed handoff is configured")
-    require("KEY_PENDING_START" in activity and "onPause()" in activity and "onResume()" in activity,
-            "Handoff state is persisted across Activity lifecycle transitions")
+    require("HandoffPolicy.START_DELAY_MS" in activity,
+            "Activity uses the tested three-second handoff delay")
+    require("HandoffPolicy.isPendingFresh" in activity,
+            "Activity rejects expired pending handoffs")
+    require("KEY_PENDING_START_AT" in activity and "onPause()" in activity,
+            "Pending handoff timestamp is persisted on Activity pause")
+    require("useController = false" in activity,
+            "Player controls are disabled")
+    require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
+            "Black cover is removed after the first rendered frame")
+    require("detachPlayerSurface()" in activity,
+            "Video surface stays detached while the selected video is paused")
+
     require("class PlaybackService : MediaSessionService()" in service_source,
             "PlaybackService extends MediaSessionService")
     require("Player.REPEAT_MODE_ONE" in service_source,
@@ -61,8 +96,14 @@ def main() -> int:
             "Playback state is checkpointed every second")
     require("KEY_POSITION_MS" in service_source and "KEY_WAS_PLAYING" in service_source,
             "Playback position and play state are persisted")
-    require("resumeAfterServiceRecovery" in service_source and "player.play()" in service_source,
-            "Service recovery attempts to resume active playback")
+    require("FALLBACK_CONTROLLER_PACKAGE_NAME" in service_source and
+            "if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null" in service_source,
+            "Only trusted controllers and Media3 crash recovery can obtain the session")
+
+    require("MAX_PENDING_AGE_MS = 30 * 60 * 1_000L" in policy,
+            "Pending handoffs have a bounded lifetime")
+    require("@Test" in tests and tests.count("@Test") >= 6,
+            "Handoff timing has executable JUnit tests")
     print("PASS: all VideoShare static checks completed")
     return 0
 

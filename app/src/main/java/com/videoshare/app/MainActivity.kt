@@ -320,8 +320,7 @@ class MainActivity : Activity() {
         if (!preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)) return
 
         val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-        val ageMs = System.currentTimeMillis() - pendingAt
-        if (pendingAt <= 0L || ageMs !in 0L..MAX_PENDING_AGE_MS) {
+        if (!HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
                 .remove(PlaybackStateStore.KEY_PENDING_START_AT)
@@ -331,7 +330,7 @@ class MainActivity : Activity() {
 
         if (activityResumed && videoPrepared && !playbackStarted && controller != null) {
             handler.removeCallbacks(startPlayback)
-            handler.postDelayed(startPlayback, START_DELAY_MS)
+            handler.postDelayed(startPlayback, HandoffPolicy.START_DELAY_MS)
         }
     }
 
@@ -355,7 +354,5 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_VIDEO = 410
-        private const val START_DELAY_MS = 3_000L
-        private const val MAX_PENDING_AGE_MS = 30 * 60 * 1_000L
     }
 }
