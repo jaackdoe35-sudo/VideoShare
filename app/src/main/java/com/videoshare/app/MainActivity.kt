@@ -269,9 +269,11 @@ class MainActivity : Activity() {
     }
 
     private fun restoreScreenFromSavedSelection(activeController: MediaController) {
-        val uri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+        val storedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+        val uri = storedUri?.takeIf(::hasPersistedReadPermission)
         if (uri == null) {
+            if (storedUri != null) clearUnavailableStoredSelection()
             selectedUri = null
             videoPrepared = false
             playbackStarted = false
@@ -348,13 +350,46 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_VIDEO || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        val flags = data.flags
+        if ((flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0 || (flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) == 0) {
+            showSelectionAccessError()
+            return
+        }
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
-            // Some providers grant only temporary access; durable restart recovery
-            // is not guaranteed for those providers.
+        } catch (_: Exception) {
+            showSelectionAccessError()
+            return
+        }
+        if (!hasPersistedReadPermission(uri)) {
+            showSelectionAccessError()
+            return
+        }
+        val readable = try { contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false } catch (_: Exception) { false }
+        if (!readable) {
+            showSelectionAccessError()
+            return
         }
         prepareVideo(uri)
+    }
+
+    private fun hasPersistedReadPermission(uri: Uri): Boolean =
+        contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+
+    private fun clearUnavailableStoredSelection() {
+        preferences.edit().remove(PlaybackStateStore.KEY_VIDEO_URI)
+            .remove(PlaybackStateStore.KEY_POSITION_MS)
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED").apply()
+    }
+
+    private fun showSelectionAccessError() {
+        AlertDialog.Builder(this).setTitle("Video access unavailable")
+            .setMessage("This provider did not grant persistent read access, or the file cannot be opened. Choose another video provider.")
+            .setPositiveButton("Choose another video") { _, _ -> chooseVideo() }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun prepareVideo(uri: Uri) {
@@ -370,6 +405,7 @@ class MainActivity : Activity() {
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
             .apply()
         controller?.let { activeController ->
             activeController.pause()
