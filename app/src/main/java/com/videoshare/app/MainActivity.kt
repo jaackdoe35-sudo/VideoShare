@@ -33,7 +33,7 @@ import java.util.concurrent.Executor
  * playWhenReady becomes true keeps that frame behind the black standby cover
  * until the first frame for the active playback surface has rendered.
  */
-@OptIn(UnstableApi::class)
+@UnstableApi
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
