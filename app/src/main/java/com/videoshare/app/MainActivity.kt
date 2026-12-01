@@ -66,8 +66,13 @@ class MainActivity : Activity() {
             if (controller !== disconnectedController) return
 
             disconnectedController.removeListener(playerListener)
+            disconnectedController.removeListener(controllerListener)
+            val disconnectedFuture = controllerFuture
             controller = null
             controllerFuture = null
+            if (disconnectedFuture != null) {
+                try { MediaController.releaseFuture(disconnectedFuture) } catch (_: Exception) { }
+            }
             playbackStarted = false
             detachPlayerSurface()
             if (videoPrepared && ::blackCover.isInitialized) {
@@ -82,7 +87,8 @@ class MainActivity : Activity() {
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
-            if (playbackStarted && ::blackCover.isInitialized) {
+            if (controller?.playWhenReady == true && ::blackCover.isInitialized) {
+                playbackStarted = true
                 blackCover.visibility = View.GONE
             }
         }
@@ -116,8 +122,11 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            // playWhenReady records intent; isPlaying confirms actual playback.
-            if (!playWhenReady && controller?.isPlaying != true) {
+            // Attach the surface on a play request so the first frame can render
+            // behind the black cover. Only isPlaying persists success.
+            if (playWhenReady) {
+                attachPlayerSurface()
+            } else if (controller?.isPlaying != true) {
                 playbackStarted = false
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
@@ -407,6 +416,8 @@ class MainActivity : Activity() {
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
                 .apply()
             attachPlayerSurface()
+        } else if (activeController.playWhenReady) {
+            attachPlayerSurface()
         } else {
             detachPlayerSurface()
         }
@@ -414,7 +425,7 @@ class MainActivity : Activity() {
 
     private fun attachPlayerSurface() {
         val activeController = controller ?: return
-        if (!playbackStarted || !activeController.isPlaying) return
+        if (!activeController.playWhenReady) return
         if (playerView.player !== activeController) playerView.player = activeController
     }
 
