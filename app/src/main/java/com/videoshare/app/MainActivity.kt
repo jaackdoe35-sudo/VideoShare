@@ -196,6 +196,68 @@ class MainActivity : Activity() {
         }, mainExecutor)
     }
 
+    private fun scheduleControllerRetry(error: Exception) {
+        if (!activityStarted) return
+        connectionAttempts += 1
+        if (connectionAttempts <= MAX_CONNECTION_RETRIES) {
+            handler.postDelayed(retryControllerConnection, CONNECTION_RETRY_DELAYS_MS[connectionAttempts - 1])
+        } else if (activityResumed) {
+            showConnectionErrorDialog(error.message)
+        }
+    }
+
+    private fun showConnectionErrorDialog(detail: String? = null) {
+        if (!activityResumed || isFinishing || connectionErrorDialog?.isShowing == true) return
+        connectionErrorDialog = AlertDialog.Builder(this)
+            .setTitle("Playback service unavailable")
+            .setMessage("VideoShare could not connect to its playback service. Retry or choose a video again.")
+            .setPositiveButton("Retry") { _, _ ->
+                connectionAttempts = 0
+                connectPlaybackService()
+            }
+            .setNegativeButton("Choose video") { _, _ ->
+                showChooseScreen(clearStoredSelection = true)
+            }
+            .create().also { it.show() }
+    }
+
+    private fun showSavedPlaybackErrorIfNeeded() {
+        val error = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
+        if (!error.isNullOrBlank() && activityResumed) showPlaybackErrorDialog(error)
+    }
+
+    private fun showPlaybackErrorDialog(detail: String) {
+        if (!activityResumed || isFinishing || playbackErrorDialog?.isShowing == true) return
+        blackCover.visibility = View.GONE
+        playbackErrorDialog = AlertDialog.Builder(this)
+            .setTitle("Unable to play this video")
+            .setMessage("VideoShare could not read or decode the selected file. Retry or choose another video. Error: " + detail)
+            .setPositiveButton("Retry") { _, _ -> retryCurrentVideo() }
+            .setNegativeButton("Choose another video") { _, _ ->
+                showChooseScreen(clearStoredSelection = true)
+            }
+            .create().also { it.show() }
+    }
+
+    private fun retryCurrentVideo() {
+        val uri = selectedUri ?: return
+        preferences.edit().remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L).apply()
+        playbackStarted = false
+        blackCover.visibility = View.VISIBLE
+        val active = controller
+        if (active == null) {
+            connectionAttempts = 0
+            connectPlaybackService()
+            return
+        }
+        active.setMediaItem(MediaItem.fromUri(uri))
+        active.prepare()
+        active.seekTo(0L)
+        active.play()
+    }
+
     private fun restoreScreenFromSavedSelection(activeController: MediaController) {
         val uri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
