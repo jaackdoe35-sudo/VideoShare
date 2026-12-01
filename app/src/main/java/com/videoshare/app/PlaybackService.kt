@@ -107,7 +107,12 @@ class PlaybackService : MediaSessionService() {
             controllerInfo.packageName,
             controllerInfoType
         )
-        if (!controllerInfo.isTrusted && !isSystemCrashRecovery) return null
+        if (!SessionAccessPolicy.isAllowed(
+                controllerInfo.isTrusted,
+                controllerInfo.packageName,
+                controllerInfoType
+            )
+        ) return null
 
         if (isSystemCrashRecovery && resumeAfterServiceRecovery && !recoveryPlayScheduled) {
             recoveryPlayScheduled = true
