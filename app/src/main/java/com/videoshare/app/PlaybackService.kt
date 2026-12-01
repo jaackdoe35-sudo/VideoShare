@@ -95,11 +95,11 @@ class PlaybackService : MediaSessionService() {
         handler.postDelayed(persistState, SAVE_INTERVAL_MS)
     }
 
-            override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-            // The service is exported for Android's trusted media controls. Do not
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
-        // The fallback package name is also the legacy MediaSessionService interface
-        // name, so require Media3's explicit media-button fallback hint as well.
+        // Media3 uses this package name for its fallback controller, so require
+        // the documented media-button connection hint as well.
         val controllerInfoType = controllerInfo.connectionHints.getString(
             MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
         )
