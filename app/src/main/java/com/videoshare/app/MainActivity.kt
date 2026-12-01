@@ -184,6 +184,8 @@ class MainActivity : Activity() {
             try {
                 val connectedController = future.get()
                 controller = connectedController
+                connectionAttempts = 0
+                handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
                 restoreScreenFromSavedSelection(connectedController)
             } catch (_: Exception) {
