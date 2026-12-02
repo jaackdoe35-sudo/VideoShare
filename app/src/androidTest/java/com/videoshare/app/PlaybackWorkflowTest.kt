@@ -212,30 +212,92 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun disconnectedControllerReconnectsAndRetriesTheSelectedMedia() {
+    fun actualMediaSessionReleaseDisconnectsControllerAndRejectsStalePlayerCallbacks() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
             await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+
             var oldController: MediaController? = null
+            var oldPlayerListener: Player.Listener? = null
             scenario.onActivity { activity ->
-                // Drive the callback Media3 sends when its session connection is lost.
-                // Arm the existing reconnect-retry branch so this fixture URI does not need a
-                // document-picker persistable grant after the simulated reconnection.
                 setField(activity, "retryAfterControllerConnection", true)
                 oldController = field(activity, "controller") as MediaController
-                val listener = field(activity, "controllerListener") as MediaController.Listener
-                listener.onDisconnected(oldController!!)
-                assertNull(field(activity, "controller"))
+                oldPlayerListener = field(activity, "playerListener") as Player.Listener
+                requireNotNull(PlaybackService.activeInstanceForTesting) {
+                    "PlaybackService instance was not available to the instrumentation test"
+                }.recreateMediaSessionForTesting()
             }
 
-            await("a new controller reconnects and retries the selected URI", timeoutMs = 12_000L) {
+            await("Media3 disconnects the old controller after session release", timeoutMs = 8_000L) {
+                oldController?.isConnected == false
+            }
+            await("a replacement controller reconnects and retries selected media", timeoutMs = 15_000L) {
                 val replacement = controllerOrNull(scenario)
-                replacement != null && replacement !== oldController && isConnected(scenario) && isPlaying(scenario)
+                replacement != null && replacement !== oldController &&
+                    isConnected(scenario) && isPlaying(scenario)
             }
             assertNotSame(oldController, controllerOrNull(scenario))
             assertEquals(1, mediaItemCount(scenario))
             assertTrue(isPlaying(scenario))
+
+            scenario.onActivity { activity ->
+                val cover = field(activity, "blackCover") as View
+                cover.visibility = View.VISIBLE
+                setField(activity, "firstFrameRendered", false)
+                oldPlayerListener!!.onRenderedFirstFrame()
+                oldPlayerListener!!.onIsPlayingChanged(false)
+                assertEquals(
+                    "A callback from a replaced controller must not uncover the active video",
+                    View.VISIBLE,
+                    cover.visibility
+                )
+                assertTrue(
+                    "A stale callback must not overwrite the replacement controller's state",
+                    preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun abruptAppProcessDeathRestoresSelectedMediaOnRelaunch() {
+        var selectedUri: Uri? = null
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            selectedUri = prepareSelectedVideo(scenario)
+            await("selected media is prepared before process death") {
+                playbackState(scenario) == Player.STATE_READY
+            }
+            assertEquals(
+                selectedUri.toString(),
+                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            )
+            assertFalse(isPlaying(scenario))
+        }
+
+        // The instrumentation runner is hosted separately from the target app.
+        // force-stop kills the target process without calling Activity.onDestroy
+        // or MediaSessionService.onDestroy, exercising persisted-state recovery.
+        instrumentation.uiAutomation.executeShellCommand(
+            "am force-stop ${targetContext.packageName}"
+        ).use { descriptor ->
+            descriptor.fileDescriptor?.let { stream ->
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use {
+                    it.readBytes()
+                }
+            }
+        }
+
+        ActivityScenario.launch(MainActivity::class.java).use { relaunched ->
+            awaitController(relaunched)
+            await("saved URI is restored after abrupt process death", timeoutMs = 15_000L) {
+                mediaItemCount(relaunched) == 1 &&
+                    playbackState(relaunched) == Player.STATE_READY &&
+                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null) == selectedUri.toString()
+            }
+            assertFalse("A previously paused video must not auto-play after process death", isPlaying(relaunched))
+            assertEquals(View.VISIBLE, coverVisibility(relaunched))
         }
     }
 

@@ -39,6 +39,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstanceForTesting = this
 
         player = ExoPlayer.Builder(this).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
@@ -97,9 +98,25 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = buildMediaSession()
         restoreSavedMedia()
         handler.postDelayed(persistState, SAVE_INTERVAL_MS)
+    }
+
+    private fun buildMediaSession(): MediaSession =
+        MediaSession.Builder(this, player).build()
+
+    /**
+     * Replaces the service's active session without replacing its player.
+     * Instrumentation uses this to exercise the actual MediaController
+     * disconnection callback and its reconnect path.
+     */
+    internal fun recreateMediaSessionForTesting() {
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            "MediaSession must be replaced on the service application thread"
+        }
+        mediaSession.release()
+        mediaSession = buildMediaSession()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -224,11 +241,15 @@ class PlaybackService : MediaSessionService() {
         persistPlaybackState()
         mediaSession.release()
         player.release()
+        if (activeInstanceForTesting === this) activeInstanceForTesting = null
         super.onDestroy()
     }
 
     companion object {
         private const val SAVE_INTERVAL_MS = 1_000L
+
+        @Volatile
+        internal var activeInstanceForTesting: PlaybackService? = null
     }
 }
 

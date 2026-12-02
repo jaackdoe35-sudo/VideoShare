@@ -94,7 +94,7 @@ class MainActivity : Activity() {
     private val firstFrameWatchdog = Runnable {
         firstFrameWatchdogScheduled = false
         val activeController = controller
-        if (!videoPrepared || firstFrameRendered || activeController?.playWhenReady != true) {
+        if (!videoPrepared || firstFrameRendered || activeController?.isPlaying != true) {
             return@Runnable
         }
 
@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         override fun onDisconnected(disconnectedController: MediaController) {
             if (controller !== disconnectedController) return
 
-            disconnectedController.removeListener(playerListener)
+            removePlayerListener(disconnectedController)
             // Media3 documents that a disconnected controller is already
             // unavailable and does not need to be released again here.
             controller = null
@@ -140,13 +140,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private val playerListener = object : Player.Listener {
+    private var playerListener: Player.Listener? = null
+
+    private fun createPlayerListener(boundController: MediaController): Player.Listener =
+        object : Player.Listener {
         override fun onRenderedFirstFrame() {
-            if (!isCurrentSelection()) return
+            if (!isCurrentSelection(boundController)) return
             // Ignore a late renderer callback from a paused or detached surface.
             // Only an actual frame rendered during active playback may uncover
             // the video and satisfy the first-frame watchdog.
-            if (controller?.isPlaying != true || !playbackStarted) return
+            if (boundController.isPlaying != true || !playbackStarted) return
             firstFrameRendered = true
             cancelFirstFrameWatchdog()
             if (::blackCover.isInitialized) {
@@ -155,14 +158,14 @@ class MainActivity : Activity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (!isCurrentSelection()) return
-            if (playbackState == Player.STATE_READY && controller?.isPlaying == true) {
+            if (!isCurrentSelection(boundController)) return
+            if (playbackState == Player.STATE_READY && boundController.isPlaying == true) {
                 attachPlayerSurface()
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isCurrentSelection()) return
+            if (!isCurrentSelection(boundController)) return
             playbackStarted = isPlaying
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
@@ -179,7 +182,7 @@ class MainActivity : Activity() {
                 } else {
                     scheduleFirstFrameWatchdog()
                 }
-            } else if (controller?.playWhenReady != true) {
+            } else if (boundController.playWhenReady != true) {
                 startCommandIssued = false
                 cancelFirstFrameWatchdog()
                 detachPlayerSurface()
@@ -187,7 +190,7 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            if (!isCurrentSelection()) return
+            if (!isCurrentSelection(boundController)) return
             playbackStarted = false
             firstFrameRendered = false
             startCommandIssued = false
@@ -206,12 +209,12 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!isCurrentSelection()) return
+            if (!isCurrentSelection(boundController)) return
             // Attach the surface on a play request so the first frame can render
             // behind the black cover. Only isPlaying persists success.
             if (playWhenReady) {
                 attachPlayerSurface()
-            } else if (controller?.isPlaying != true) {
+            } else if (boundController.isPlaying != true) {
                 playbackStarted = false
                 startCommandIssued = false
                 handler.removeCallbacks(playbackStartWatchdog)
@@ -221,10 +224,10 @@ class MainActivity : Activity() {
                 detachPlayerSurface()
             }
         }
-    }
 
-    private fun isCurrentSelection(): Boolean {
-        val activeController = controller ?: return false
+
+    private fun isCurrentSelection(activeController: MediaController): Boolean {
+        if (controller !== activeController) return false
         val currentUri = try {
             activeController.currentMediaItem?.localConfiguration?.uri?.toString()
         } catch (_: Exception) {
@@ -232,6 +235,12 @@ class MainActivity : Activity() {
         }
         val storedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
         return HandoffPolicy.shouldPersistPlayerState(storedUri, currentUri)
+    }
+
+    private fun removePlayerListener(activeController: MediaController) {
+        val listener = playerListener ?: return
+        activeController.removeListener(listener)
+        if (controller === activeController) playerListener = null
     }
 
     private val startPlayback = Runnable {
@@ -254,7 +263,7 @@ class MainActivity : Activity() {
         }
         var activeController = controller
         if (activeController != null && !activeController.isConnected) {
-            activeController.removeListener(playerListener)
+            removePlayerListener(activeController)
             controller = null
             val staleFuture = controllerFuture
             controllerFuture = null
@@ -303,7 +312,7 @@ class MainActivity : Activity() {
         error: Exception
     ) {
         if (controller === failedController) {
-            failedController.removeListener(playerListener)
+            removePlayerListener(failedController)
             controller = null
             val future = controllerFuture
             controllerFuture = null
@@ -460,8 +469,11 @@ class MainActivity : Activity() {
         cancelFirstFrameWatchdog()
         val future = controllerFuture
         controllerFuture = null
-        controller?.removeListener(playerListener)
+        controller?.let(::removePlayerListener)
         controller = null
+        playerListener = null
+        playbackStarted = false
+        firstFrameRendered = false
         startCommandIssued = false
         handoffResumeElapsedMs = null
         detachPlayerSurface()
@@ -493,7 +505,9 @@ class MainActivity : Activity() {
                 connectionErrorDialog?.dismiss()
                 connectionErrorDialog = null
                 handler.removeCallbacks(retryControllerConnection)
-                connectedController.addListener(playerListener)
+                val newPlayerListener = createPlayerListener(connectedController)
+                playerListener = newPlayerListener
+                connectedController.addListener(newPlayerListener)
                 if (retryAfterControllerConnection) {
                     retryAfterControllerConnection = false
                     retryCurrentVideo()
@@ -506,8 +520,9 @@ class MainActivity : Activity() {
                 // on a controller that disconnects mid-command. Do not leave
                 // that stale controller installed or the retry guard will
                 // permanently suppress reconnection.
-                controller?.removeListener(playerListener)
+                controller?.let(::removePlayerListener)
                 controller = null
+                playerListener = null
                 controllerFuture = null
                 playbackStarted = false
                 firstFrameRendered = false
@@ -598,7 +613,7 @@ class MainActivity : Activity() {
         blackCover.visibility = View.VISIBLE
         var active = controller
         if (active != null && !active.isConnected) {
-            active.removeListener(playerListener)
+            removePlayerListener(active)
             controller = null
             val staleFuture = controllerFuture
             controllerFuture = null
@@ -656,8 +671,8 @@ class MainActivity : Activity() {
         if (currentUri != uri.toString()) {
             playbackStarted = false
             detachPlayerSurface()
-            activeController.pause()
             try {
+                activeController.pause()
                 activeController.setMediaItem(MediaItem.fromUri(uri))
                 activeController.prepare()
                 activeController.pause()
@@ -689,7 +704,6 @@ class MainActivity : Activity() {
         val activeController = controller ?: return
         if (!activeController.playWhenReady) return
         if (playerView.player !== activeController) playerView.player = activeController
-        if (activeController.playWhenReady && !firstFrameRendered) scheduleFirstFrameWatchdog()
     }
 
     private fun scheduleFirstFrameWatchdog() {
