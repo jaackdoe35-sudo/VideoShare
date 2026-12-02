@@ -100,8 +100,10 @@ def main() -> int:
             "KEY_PENDING_START_BOOT_COUNT" in activity and
             "Settings.Global.BOOT_COUNT" in activity,
             "Pending handoff state is persisted with monotonic time and boot identity")
-    require("HandoffPolicy.remainingStartDelayMs" in activity and "HandoffPolicy.isPendingFresh" in activity,
-            "Foreground playback delay and stale pending handoffs are bounded")
+    require("HandoffPolicy.remainingStartDelayMs" in activity and
+            "isPendingHandoffFresh()" in activity and
+            "fun isPendingFresh(" in policy,
+            "Foreground playback delay and boot-aware stale pending handoffs are bounded")
     require("override fun onPause()" in activity and "override fun onResume()" in activity,
             "Activity lifecycle arms and resumes the handoff")
     require("putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)" in activity,

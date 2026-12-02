@@ -440,7 +440,7 @@ class MainActivity : Activity() {
                         SystemClock.elapsedRealtime()
                     )
                     .putInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, bootCount)
-                    .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS_LEGACY)
+                    .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
                     .apply()
             }
         } else if (!savedError.isNullOrBlank()) {
@@ -855,8 +855,8 @@ class MainActivity : Activity() {
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
                 .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
-            .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
-            .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
+                .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
                 .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
                 .apply()
             val activeController = controller
