@@ -167,6 +167,7 @@ class MainActivity : Activity() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isCurrentSelection(boundController)) return
             playbackStarted = isPlaying
+            setScreenAwake(isPlaying)
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
                 .apply()
@@ -391,11 +392,7 @@ class MainActivity : Activity() {
         selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         videoPrepared = selectedUri != null
-        setScreenAwake(
-            videoPrepared &&
-                selectedUri?.let(::hasPersistedReadPermission) == true &&
-                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
-        )
+        setScreenAwake(false)
         if (videoPrepared) {
             blackCover.visibility = View.VISIBLE
             choosePanel.visibility = View.GONE
@@ -611,7 +608,6 @@ class MainActivity : Activity() {
 
     private fun retryCurrentVideo() {
         val uri = selectedUri ?: return
-        setScreenAwake(true)
         connectionErrorDetail = null
         connectionErrorDialog?.dismiss()
         connectionErrorDialog = null
@@ -697,6 +693,7 @@ class MainActivity : Activity() {
             }
         }
         playbackStarted = activeController.isPlaying
+        setScreenAwake(playbackStarted)
         if (playbackStarted) {
             startCommandIssued = false
             clearPendingPlaybackStart()
@@ -834,7 +831,6 @@ class MainActivity : Activity() {
         blackCover.visibility = View.VISIBLE
         selectedUri = uri
         videoPrepared = true
-        setScreenAwake(true)
         playbackStarted = false
         preferences.edit()
             .putString(PlaybackStateStore.KEY_VIDEO_URI, uri.toString())
