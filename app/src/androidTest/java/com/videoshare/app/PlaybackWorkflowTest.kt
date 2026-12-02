@@ -90,6 +90,33 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun activityRecreationRestoresPreparedMediaPausedBehindBlackCover() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            val uri = prepareSelectedVideo(scenario)
+            await("selected media is prepared before recreation") {
+                mediaItemCount(scenario) == 1 && playbackState(scenario) == Player.STATE_READY
+            }
+
+            scenario.recreate()
+            awaitController(scenario)
+            await("recreated Activity reconnects to the selected media") {
+                mediaItemCount(scenario) == 1 &&
+                    playbackState(scenario) == Player.STATE_READY &&
+                    !isPlaying(scenario)
+            }
+            scenario.onActivity { activity ->
+                val controller = field(activity, "controller") as MediaController
+                assertEquals(uri, controller.currentMediaItem?.localConfiguration?.uri)
+                assertFalse(controller.playWhenReady)
+                assertFalse(controller.isPlaying)
+                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
+                assertNull((field(activity, "playerView") as androidx.media3.ui.PlayerView).player)
+            }
+        }
+    }
+
+    @Test
     fun foregroundReturnWaitsThreeSecondsAndSeeksBackToZero() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
