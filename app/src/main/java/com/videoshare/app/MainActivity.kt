@@ -671,6 +671,10 @@ class MainActivity : Activity() {
                 handleControllerCommandFailure(activeController, error)
             }
             showChooseScreen(clearStoredSelection = false)
+            // The Activity may already be resumed when the service reconnects.
+            // Surface the saved access-expired error now instead of waiting for
+            // another onResume() callback that may never occur.
+            showSavedPlaybackErrorIfNeeded()
             return
         }
         selectedUri = uri
