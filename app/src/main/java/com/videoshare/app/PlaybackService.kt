@@ -182,13 +182,10 @@ class PlaybackService : MediaSessionService() {
         if (currentItem == null) {
             // An empty player can be a short-lived state while MainActivity is
             // reconnecting or has persisted a newly selected URI but has not
-            // yet sent setMediaItem() through its MediaController. Never erase
-            // the durable selection merely because this service has no item.
-            // The explicit Back/clear-selection action in MainActivity owns
-            // deletion of KEY_VIDEO_URI and KEY_POSITION_MS.
-            preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                .apply()
+            // yet sent setMediaItem() through its MediaController. A callback
+            // during that window has no item identity, so it must not mutate
+            // any durable playback state belonging to the new selection.
+            // Explicit selection clearing is owned by MainActivity.
             return
         }
 
