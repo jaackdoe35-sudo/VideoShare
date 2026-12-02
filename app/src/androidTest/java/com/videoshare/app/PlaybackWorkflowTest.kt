@@ -1,6 +1,7 @@
 package com.videoshare.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -65,7 +66,7 @@ class PlaybackWorkflowTest {
 
         instrumentation.waitForIdleSync()
         preferences.edit().clear().commit()
-        File(targetContext.cacheDir, FIXTURE_NAME).delete()
+        File(instrumentation.context.cacheDir, FIXTURE_NAME).delete()
         File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
     }
 
@@ -175,6 +176,7 @@ class PlaybackWorkflowTest {
                 scenarioField<Boolean>(scenario, "firstFrameRendered") && coverVisibility(scenario) == View.GONE
             }
             assertTrue(isPlaying(scenario))
+            assertFalse("The first-frame callback must cancel its scheduled watchdog", scenarioField<Boolean>(scenario, "firstFrameWatchdogScheduled"))
         }
     }
 
@@ -188,12 +190,21 @@ class PlaybackWorkflowTest {
             await("playback starts before first-frame timeout test", timeoutMs = 8_000L) { isPlaying(scenario) }
 
             scenario.onActivity { activity ->
-                // Simulate the renderer failing to produce a frame for the newly attached surface.
-                setField(activity, "firstFrameRendered", false)
-                (field(activity, "firstFrameWatchdog") as Runnable).run()
+                // Detach the rendering surface while playback continues, then exercise the
+                // real Handler delay instead of invoking the watchdog Runnable directly.
+                val detach = MainActivity::class.java.getDeclaredMethod("detachPlayerSurface")
+                    .apply { isAccessible = true }
+                detach.invoke(activity)
+                val schedule = MainActivity::class.java.getDeclaredMethod("scheduleFirstFrameWatchdog")
+                    .apply { isAccessible = true }
+                schedule.invoke(activity)
+                assertTrue(field(activity, "firstFrameWatchdogScheduled") as Boolean)
             }
 
-            await("player is paused after the first-frame timeout") { !isPlaying(scenario) }
+            await("scheduled watchdog pauses playback and records the first-frame timeout", timeoutMs = 20_000L) {
+                !isPlaying(scenario) &&
+                    preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null) == "FIRST_FRAME_TIMEOUT"
+            }
             assertEquals(
                 "FIRST_FRAME_TIMEOUT",
                 preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
@@ -353,13 +364,56 @@ class PlaybackWorkflowTest {
         }
     }
 
+
+    @Test
+    fun exhaustedConnectionRetriesAreReportedAfterActivityReturnsToForeground() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.onActivity { activity ->
+                val scheduleRetry = MainActivity::class.java
+                    .getDeclaredMethod("scheduleControllerRetry", Exception::class.java)
+                    .apply { isAccessible = true }
+                val handler = field(activity, "handler") as android.os.Handler
+                val retry = field(activity, "retryControllerConnection") as Runnable
+                repeat(5) {
+                    scheduleRetry.invoke(activity, IllegalStateException("simulated playback-service disconnect"))
+                    handler.removeCallbacks(retry)
+                }
+                assertNull("The connection dialog must not be shown while the Activity is paused", field(activity, "connectionErrorDialog"))
+            }
+
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            await("the exhausted connection error is shown after foreground return") {
+                (scenarioFieldOrNull<AlertDialog>(scenario, "connectionErrorDialog")?.isShowing == true)
+            }
+        }
+    }
+
     private fun prepareSelectedVideo(scenario: ActivityScenario<MainActivity>): Uri {
-        val file = File(targetContext.cacheDir, FIXTURE_NAME)
+        val file = File(instrumentation.context.cacheDir, FIXTURE_NAME)
         val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
             .bufferedReader(Charsets.US_ASCII).use { it.readText() }
         file.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
-        val uri = Uri.fromFile(file)
-        invokePrepareVideo(scenario, uri)
+        val uri = Uri.parse("${TestVideoProvider.CONTENT_URI}/$FIXTURE_NAME")
+        val grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        instrumentation.context.grantUriPermission(targetContext.packageName, uri, grantFlags)
+        scenario.onActivity { activity ->
+            val resultHandler = MainActivity::class.java
+                .getDeclaredMethod("onActivityResult", Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType, Intent::class.java)
+                .apply { isAccessible = true }
+            resultHandler.invoke(
+                activity,
+                REQUEST_VIDEO,
+                Activity.RESULT_OK,
+                Intent().setData(uri).addFlags(grantFlags)
+            )
+        }
+        assertTrue(
+            "The document-picker fixture must have a persisted read grant",
+            targetContext.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+        )
         return uri
     }
 
