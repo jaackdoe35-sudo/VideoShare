@@ -66,8 +66,9 @@ class PlaybackWorkflowTest {
 
         instrumentation.waitForIdleSync()
         preferences.edit().clear().commit()
-        File(instrumentation.context.cacheDir, FIXTURE_NAME).delete()
+        File(targetContext.cacheDir, FIXTURE_NAME).delete()
         File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
+        File(targetContext.cacheDir, TestDocumentsProvider.FIXTURE_NAME).delete()
     }
 
     @Test
