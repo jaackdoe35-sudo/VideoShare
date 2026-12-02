@@ -555,8 +555,12 @@ class MainActivity : Activity() {
             videoPrepared = false
             playbackStarted = false
             detachPlayerSurface()
-            activeController.pause()
-            activeController.clearMediaItems()
+            try {
+                activeController.pause()
+                activeController.clearMediaItems()
+            } catch (error: Exception) {
+                handleControllerCommandFailure(activeController, error)
+            }
             showChooseScreen(clearStoredSelection = false)
             return
         }
@@ -570,9 +574,14 @@ class MainActivity : Activity() {
             playbackStarted = false
             detachPlayerSurface()
             activeController.pause()
-            activeController.setMediaItem(MediaItem.fromUri(uri))
-            activeController.prepare()
-            activeController.pause()
+            try {
+                activeController.setMediaItem(MediaItem.fromUri(uri))
+                activeController.prepare()
+                activeController.pause()
+            } catch (error: Exception) {
+                handleControllerCommandFailure(activeController, error)
+                return
+            }
         }
         playbackStarted = activeController.isPlaying
         if (playbackStarted) {
