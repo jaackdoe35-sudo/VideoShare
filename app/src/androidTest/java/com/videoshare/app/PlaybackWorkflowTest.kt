@@ -322,6 +322,7 @@ class PlaybackWorkflowTest {
 
     @Test
     fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
+        var selected: Uri? = null
         val fixture = File(targetContext.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
         val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
             .bufferedReader(Charsets.US_ASCII).use { it.readText() }
@@ -351,10 +352,10 @@ class PlaybackWorkflowTest {
             await("picker returns a selected document URI", timeoutMs = 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
             }
-            val selected = Uri.parse(
+            selected = Uri.parse(
                 requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
             )
-            assertEquals(TestDocumentsProvider.AUTHORITY, selected.authority)
+            assertEquals(TestDocumentsProvider.AUTHORITY, selected!!.authority)
             assertTrue(
                 "Selected document URI does not have a persisted read grant",
                 targetContext.contentResolver.persistedUriPermissions.any {
@@ -366,27 +367,33 @@ class PlaybackWorkflowTest {
             }
             assertFalse("Selected video must remain paused behind the black cover", isPlaying(scenario))
             assertEquals(View.VISIBLE, coverVisibility(scenario))
+            // Exercise an actual playing service state before its binding is
+            // released; the service's onDestroy checkpoint must retain it.
+            scenario.onActivity {
+                (field(it, "controller") as MediaController).play()
+            }
+            await("provider-backed playback starts before service restart", timeoutMs = 8_000L) {
+                isPlaying(scenario)
+            }
         }
 
-        // Close the controller binding, persist a playing checkpoint, then kill
-        // the target app process. The instrumentation process remains alive.
-        preferences.edit()
-            .putLong(PlaybackStateStore.KEY_POSITION_MS, 1_000L)
-            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
-            .commit()
-        instrumentation.uiAutomation.executeShellCommand(
-            "am force-stop ${targetContext.packageName}"
-        ).use { it.close() }
+        // ActivityScenario has released the MediaController binding at this
+        // point, so stopService can destroy the service rather than merely
+        // marking a still-bound service for deferred shutdown.
+        val serviceStopped = targetContext.stopService(
+            Intent(targetContext, PlaybackService::class.java)
+        )
+        assertTrue("PlaybackService was not running when restart was requested", serviceStopped)
 
         ActivityScenario.launch(MainActivity::class.java).use { recovered ->
             awaitController(recovered)
-            await("service restores the selected provider URI after process restart", timeoutMs = 12_000L) {
+            await("service restores the selected provider URI after service restart", timeoutMs = 12_000L) {
                 mediaItemCount(recovered) == 1 &&
                     playbackState(recovered) == Player.STATE_READY &&
                     isPlaying(recovered)
             }
             assertEquals(
-                selected.toString(),
+                requireNotNull(selected).toString(),
                 preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             )
         }
