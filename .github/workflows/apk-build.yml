@@ -1,7 +1,7 @@
 name: VideoShare APK Build
 on:
   push:
-    branches: [main]
+    branches: [main, feature/video-pip-screen-share]
   workflow_dispatch:
 jobs:
   apk:
@@ -12,19 +12,57 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: yes | sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Could not locate sdkmanager under ANDROID_HOME=$ANDROID_HOME"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+      # Retry the setup action itself. The third-party retry wrapper currently
+      # fails to load on GitHub Actions before the wrapped action can run.
+      - name: Set up Gradle (attempt 1)
+        id: gradle_setup_1
+        uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
         with:
           gradle-version: '8.11.1'
+      - name: Wait before Gradle retry 2
+        if: steps.gradle_setup_1.outcome != 'success'
+        run: sleep 15
+      - name: Set up Gradle (attempt 2)
+        id: gradle_setup_2
+        if: steps.gradle_setup_1.outcome != 'success'
+        uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
+        with:
+          gradle-version: '8.11.1'
+      - name: Wait before Gradle retry 3
+        if: steps.gradle_setup_1.outcome != 'success' && steps.gradle_setup_2.outcome != 'success'
+        run: sleep 15
+      - name: Set up Gradle (attempt 3)
+        id: gradle_setup_3
+        if: steps.gradle_setup_1.outcome != 'success' && steps.gradle_setup_2.outcome != 'success'
+        uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
+        with:
+          gradle-version: '8.11.1'
+      - name: Fail if all Gradle setup attempts failed
+        if: steps.gradle_setup_1.outcome != 'success' && steps.gradle_setup_2.outcome != 'success' && steps.gradle_setup_3.outcome != 'success'
+        run: |
+          echo "Gradle setup failed after three attempts."
+          exit 1
       - name: Normalize and verify Studio source
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path('app/src/main/java/com/videoshare/app/MainActivity.kt')
           s = p.read_text()
-          s = s.replace('root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(playerView)')
-          s = s.replace('root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(controls)')
+          s = s.replace('root.addView(playerView)', 'root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))')
+          s = s.replace('root.addView(controls)', 'root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))')
           p.write_text(s)
           PY
           python3 scripts/prepare_studio.py

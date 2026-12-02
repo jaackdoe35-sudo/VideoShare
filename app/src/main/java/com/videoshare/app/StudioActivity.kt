@@ -151,19 +151,19 @@ private object GradioSpace {
         // The Turbo Space API includes its loaded model state as the first input.
         // It is null-safe because the Space reloads the model inside the GPU function when needed.
         val data=JSONArray().put(JSONObject.NULL).put(text.take(300)).put(fileData(ref)).put(0.8).put(0).put(0.0).put(0.95).put(1000).put(1.2).put(true)
-        return downloadResult(space,call(space,"generate",data,headers),headers)
+        return downloadResult(space,call(space, "generate", data, headers),headers)
     }
 
     fun generateWanAnimate2(space:String,resolver:android.content.ContentResolver,image:Uri,motion:Uri,headers:Map<String,String>):ByteArray{
         val img=upload(space,resolver,image,"character.jpg",headers);val vid=upload(space,resolver,motion,"driving-video.mp4",headers)
         val data=JSONArray().put(fileData(img)).put(fileData(vid)).put("a person").put(2.0).put(480).put(384).put(6).put(1.0).put(5.0).put("").put(0)
-        return downloadResult(space,call(space,"animate",data,headers),headers)
+        return downloadResult(space,call(space, "animate", data, headers),headers)
     }
 
     private fun upload(space:String,resolver:android.content.ContentResolver,uri:Uri,label:String,headers:Map<String,String>):UploadResult{
         val boundary="----VideoShareUpload${UUID.randomUUID()}";val c=URL(space.trimEnd('/')+"/gradio_api/upload").openConnection() as HttpURLConnection
         c.requestMethod="POST";c.doOutput=true;c.connectTimeout=30000;c.readTimeout=180000;c.setRequestProperty("Content-Type","multipart/form-data; boundary=$boundary");headers.forEach{(k,v)->c.setRequestProperty(k,v)}
-        c.outputStream.use{out->{fun line(s:String){out.write((s+"\r\n").toByteArray())};line("--$boundary");line("Content-Disposition: form-data; name=\"files\"; filename=\"$label\"");line("Content-Type: application/octet-stream");line("");resolver.openInputStream(uri)?.use{it.copyTo(out)}?:error("Cannot read selected file");line("");line("--$boundary--")}
+        c.outputStream.use { out ->fun line(s:String){out.write((s+"\r\n").toByteArray())};line("--$boundary");line("Content-Disposition: form-data; name=\"files\"; filename=\"$label\"");line("Content-Type: application/octet-stream");line("");resolver.openInputStream(uri)?.use{it.copyTo(out)}?:error("Cannot read selected file");line("");line("--$boundary--")}
         val code=c.responseCode;val body=(if(code in 200..299)c.inputStream else c.errorStream).use{it.readBytes()};if(code !in 200..299)error("Upload HTTP $code: ${String(body).take(300)}")
         val json=JSONArray(String(body));val first=json.opt(0);if(first is JSONObject)return UploadResult(first.optString("path"),first.optString("url").ifEmpty{null},first.optString("orig_name",label));return UploadResult(first.toString(),null,label)
     }
@@ -188,7 +188,7 @@ private object Multipart {
     data class Part(val name:String,val uri:Uri,val filename:String);data class Result(val bytes:ByteArray)
     fun post(urlString:String,resolver:android.content.ContentResolver,parts:List<Part>,fields:Map<String,String>,headers:Map<String,String> = emptyMap()):Result{
         val boundary="----VideoShare${UUID.randomUUID()}";val c=URL(urlString).openConnection() as HttpURLConnection;c.requestMethod="POST";c.doOutput=true;c.connectTimeout=30000;c.readTimeout=600000;c.setRequestProperty("Content-Type","multipart/form-data; boundary=$boundary");headers.forEach{(k,v)->c.setRequestProperty(k,v)}
-        c.outputStream.use{out->{fun line(s:String){out.write((s+"\r\n").toByteArray())};fields.forEach{(k,v)->line("--$boundary");line("Content-Disposition: form-data; name=\"$k\"");line("");line(v)};parts.forEach{p->line("--$boundary");line("Content-Disposition: form-data; name=\"${p.name}\"; filename=\"${p.filename}\"");line("Content-Type: application/octet-stream");line("");resolver.openInputStream(p.uri)?.use{it.copyTo(out)}?:error("Cannot read ${p.filename}");line("")};line("--$boundary--")}
+        c.outputStream.use { out ->fun line(s:String){out.write((s+"\r\n").toByteArray())};fields.forEach{(k,v)->line("--$boundary");line("Content-Disposition: form-data; name=\"$k\"");line("");line(v)};parts.forEach{p->line("--$boundary");line("Content-Disposition: form-data; name=\"${p.name}\"; filename=\"${p.filename}\"");line("Content-Type: application/octet-stream");line("");resolver.openInputStream(p.uri)?.use{it.copyTo(out)}?:error("Cannot read ${p.filename}");line("")};line("--$boundary--")}
         val code=c.responseCode;val bytes=(if(code in 200..299)c.inputStream else c.errorStream).use{it.readBytes()};if(code !in 200..299)error("HTTP $code: ${String(bytes).take(300)}");return Result(bytes)
     }
 }
