@@ -55,7 +55,16 @@ class PlaybackProcessDeathRecoveryTest {
                 "Test document was not listed by the provider",
                 device.wait(Until.hasObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)), 8_000L)
             )
+            // Selecting a row in DocumentsUI enters selection mode; it does
+            // not yet return the URI to ACTION_OPEN_DOCUMENT. Activate the
+            // explicit Open action after the fixture row has been selected.
             device.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)).click()
+            val openAction = device.wait(Until.findObject(By.text("Open")), 5_000L)
+            assertTrue(
+                "Document picker did not expose the Open action after selecting the fixture",
+                openAction != null
+            )
+            requireNotNull(openAction).click()
 
             await("picker selection is saved", 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
