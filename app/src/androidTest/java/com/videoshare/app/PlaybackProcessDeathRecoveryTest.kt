@@ -96,7 +96,10 @@ class PlaybackProcessDeathRecoveryTest {
         // The service remains responsible for the active item/checkpoint.
         // The CI host performs am force-stop after this invocation exits.
         assertTrue(preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
-        assertTrue(preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 1_000L)
+        assertTrue(
+            "Playback checkpoint was lost after the Activity disconnected",
+            preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 1_000L
+        )
     }
 
     @Test
