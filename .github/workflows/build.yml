@@ -17,7 +17,7 @@ jobs:
   source-audit:
     name: Static checks, unit tests and lint (no APK)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,6 +75,61 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: |
+            set -euo pipefail
+            DIAG_DIR="$GITHUB_WORKSPACE/test-diagnostics"
+            mkdir -p "$DIAG_DIR"
+
+            capture_diagnostics_on_failure() {
+              status=$?
+              trap - EXIT
+              if [ "$status" -ne 0 ]; then
+                adb logcat -b all -d -v threadtime > "$DIAG_DIR/logcat-all.txt" 2>&1 || true
+                adb shell dumpsys activity instrumentation > "$DIAG_DIR/instrumentation.txt" 2>&1 || true
+                adb shell dumpsys activity processes > "$DIAG_DIR/activity-processes.txt" 2>&1 || true
+                adb shell dumpsys activity services com.videoshare.app > "$DIAG_DIR/app-services.txt" 2>&1 || true
+                adb shell dumpsys dropbox --print > "$DIAG_DIR/dropbox.txt" 2>&1 || true
+                adb shell ps -A > "$DIAG_DIR/processes.txt" 2>&1 || true
+              fi
+              exit "$status"
+            }
+            trap capture_diagnostics_on_failure EXIT
+
+            PROCESS_TEST_CLASS="com.videoshare.app.PlaybackProcessDeathRecoveryTest"
+
+            # Phase 1: prepare a genuinely playing, persisted document-backed item.
+            # This instrumentation invocation exits before the host kills the app.
+            gradle --no-daemon connectedDebugAndroidTest \
+              "-Pandroid.testInstrumentationRunnerArguments.class=$PROCESS_TEST_CLASS#preparePlayingDocumentForExternalProcessDeath"
+
+            # Kill the app from the CI host, not from inside AndroidJUnitRunner.
+            adb shell am force-stop com.videoshare.app
+            remaining_pid="$(adb shell pidof com.videoshare.app 2>/dev/null | tr -d '\\r' || true)"
+            if [ -n "$remaining_pid" ]; then
+              echo "FAIL: VideoShare process survived host force-stop: $remaining_pid"
+              exit 1
+            fi
+
+            # Phase 2: a fresh instrumentation process verifies URI, grant,
+            # playback state and checkpoint restoration.
+            gradle --no-daemon connectedDebugAndroidTest \
+              "-Pandroid.testInstrumentationRunnerArguments.class=$PROCESS_TEST_CLASS#verifyPlaybackRecoveryAfterExternalProcessDeath"
+
+            # Run all other instrumentation tests without re-running the
+            # two-phase process-death scenario as one in-process test.
+            gradle --no-daemon connectedDebugAndroidTest \
+              "-Pandroid.testInstrumentationRunnerArguments.notClass=$PROCESS_TEST_CLASS"
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+
+      - name: Upload Android instrumentation reports and failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: videoshare-instrumentation-reports
+          path: |
+            test-diagnostics/
+            app/build/reports/androidTests/connected/debug/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+          retention-days: 14
