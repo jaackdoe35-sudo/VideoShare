@@ -73,7 +73,15 @@ class MainActivity : Activity() {
         firstFrameRendered = false
         clearPendingPlaybackStart()
         handoffResumeElapsedMs = null
-        controller?.pause()
+        val activeController = controller
+        if (activeController != null) {
+            try {
+                activeController.pause()
+            } catch (error: Exception) {
+                handleControllerCommandFailure(activeController, error)
+                return@Runnable
+            }
+        }
         preferences.edit()
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "PLAYBACK_START_TIMEOUT")
@@ -92,7 +100,12 @@ class MainActivity : Activity() {
         playbackStarted = false
         clearPendingPlaybackStart()
         handoffResumeElapsedMs = null
-        activeController.pause()
+        try {
+            activeController.pause()
+        } catch (error: Exception) {
+            handleControllerCommandFailure(activeController, error)
+            return@Runnable
+        }
         preferences.edit()
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "FIRST_FRAME_TIMEOUT")
