@@ -268,6 +268,7 @@ class PlaybackWorkflowTest {
         fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
 
         var selectedUri: Uri? = null
+        var savedDurationMs = 0L
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             scenario.onActivity { activity ->
@@ -315,23 +316,15 @@ class PlaybackWorkflowTest {
                 preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
                     preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 1_000L
             }
+            scenario.onActivity { activity ->
+                savedDurationMs = (field(activity, "controller") as MediaController).duration
+            }
         }
 
         val savedUri = requireNotNull(selectedUri)
         val savedPositionMs = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
-        val durationMs = run {
-            var duration = 0L
-            // The controller has been released with ActivityScenario, but the
-            // MediaSessionService remains alive until the explicit process kill.
-            val session = PlaybackService.activeInstanceForTesting
-            if (session != null) {
-                val player = field(session, "player") as androidx.media3.exoplayer.ExoPlayer
-                duration = player.duration
-            }
-            duration
-        }
         assertTrue("A positive playback checkpoint must be persisted", savedPositionMs >= 1_000L)
-        assertTrue("The service must have persisted a finite media duration", durationMs > 0L)
+        assertTrue("The active controller must report a finite media duration", savedDurationMs > 0L)
         assertTrue(
             "The durable state must record that playback was active",
             preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
@@ -376,7 +369,8 @@ class PlaybackWorkflowTest {
             val restoredDurationMs = withController(relaunched) { it?.duration ?: 0L }
             assertTrue("Restored player must report a finite duration", restoredDurationMs > 0L)
             val elapsedMs = SystemClock.elapsedRealtime() - checkpointTimeMs
-            val expectedPositionMs = (savedPositionMs + elapsedMs) % restoredDurationMs
+            assertTrue("Media duration changed unexpectedly across process death", kotlin.math.abs(restoredDurationMs - savedDurationMs) <= 250L)
+            val expectedPositionMs = (savedPositionMs + elapsedMs) % savedDurationMs
             val actualPositionMs = currentPosition(relaunched)
             val rawDifference = kotlin.math.abs(actualPositionMs - expectedPositionMs)
             val circularDifference = minOf(rawDifference, restoredDurationMs - rawDifference)
