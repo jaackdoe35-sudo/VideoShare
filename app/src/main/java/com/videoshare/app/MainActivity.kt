@@ -368,7 +368,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(root)
         playerView = PlayerView(this).apply {
@@ -392,11 +391,24 @@ class MainActivity : Activity() {
         selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         videoPrepared = selectedUri != null
+        setScreenAwake(
+            videoPrepared &&
+                selectedUri?.let(::hasPersistedReadPermission) == true &&
+                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+        )
         if (videoPrepared) {
             blackCover.visibility = View.VISIBLE
             choosePanel.visibility = View.GONE
             enterImmersiveMode()
         } else showChooseScreen(clearStoredSelection = false)
+    }
+
+    private fun setScreenAwake(keepAwake: Boolean) {
+        if (keepAwake) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     override fun onStart() {
@@ -556,6 +568,7 @@ class MainActivity : Activity() {
 
     private fun showConnectionErrorDialog(detail: String? = null) {
         if (!activityResumed || isFinishing || connectionErrorDialog?.isShowing == true) return
+        setScreenAwake(false)
         connectionErrorDialog = AlertDialog.Builder(this)
             .setTitle("Playback service unavailable")
             .setMessage("VideoShare could not connect to its playback service. Retry or choose a video again.")
@@ -584,6 +597,7 @@ class MainActivity : Activity() {
 
     private fun showPlaybackErrorDialog(detail: String) {
         if (!activityResumed || isFinishing || playbackErrorDialog?.isShowing == true) return
+        setScreenAwake(false)
         blackCover.visibility = View.VISIBLE
         playbackErrorDialog = AlertDialog.Builder(this)
             .setTitle("Unable to play this video")
@@ -597,6 +611,7 @@ class MainActivity : Activity() {
 
     private fun retryCurrentVideo() {
         val uri = selectedUri ?: return
+        setScreenAwake(true)
         connectionErrorDetail = null
         connectionErrorDialog?.dismiss()
         connectionErrorDialog = null
@@ -819,6 +834,7 @@ class MainActivity : Activity() {
         blackCover.visibility = View.VISIBLE
         selectedUri = uri
         videoPrepared = true
+        setScreenAwake(true)
         playbackStarted = false
         preferences.edit()
             .putString(PlaybackStateStore.KEY_VIDEO_URI, uri.toString())
@@ -851,6 +867,7 @@ class MainActivity : Activity() {
     }
 
     private fun showChooseScreen(clearStoredSelection: Boolean) {
+        setScreenAwake(false)
         if (clearStoredSelection) {
             connectionErrorDetail = null
             preferences.edit().remove(PlaybackStateStore.KEY_CONNECTION_ERROR).apply()
