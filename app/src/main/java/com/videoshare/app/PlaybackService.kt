@@ -50,6 +50,9 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Ignore callbacks from the previous item while MainActivity has
+                // already persisted a newer selection but has not replaced this item.
+                if (!isCurrentSelection()) return
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
                     .apply()
@@ -59,12 +62,14 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // playWhenReady is only a request; it is not proof that media
                 // is actually advancing. Persist success from isPlaying instead.
-                if (!playWhenReady) {
-                    preferences.edit()
-                        .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                        .apply()
+                if (isCurrentSelection()) {
+                    if (!playWhenReady) {
+                        preferences.edit()
+                            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                            .apply()
+                    }
+                    persistPlaybackState()
                 }
-                persistPlaybackState()
             }
 
             override fun onPositionDiscontinuity(
@@ -76,6 +81,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // An old item's late error must not poison a newer selection.
+                if (!isCurrentSelection()) return
                 // Stop retrying a source that cannot currently be read/decoded.
                 // Keep the selected URI so the user can reselect the file.
                 preferences.edit()
@@ -159,6 +166,13 @@ class PlaybackService : MediaSessionService() {
         )
         player.setMediaItem(MediaItem.fromUri(uri), position)
         player.prepare()
+    }
+
+    private fun isCurrentSelection(): Boolean {
+        if (!::player.isInitialized) return false
+        val currentUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+        val selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+        return HandoffPolicy.shouldPersistPlayerState(selectedUri, currentUri)
     }
 
     private fun persistPlaybackState() {
