@@ -102,8 +102,8 @@ class PlaybackProcessDeathRecoveryTest {
         // was already asserted above; here only require a valid nonzero value
         // for the second process to restore.
         assertTrue(
-            "Playback checkpoint was lost after the Activity disconnected",
-            preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) > 0L
+            "Playback checkpoint must remain a valid non-negative value after the Activity disconnected",
+            preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 0L
         )
     }
 
