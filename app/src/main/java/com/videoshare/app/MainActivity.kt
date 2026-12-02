@@ -364,6 +364,9 @@ class MainActivity : Activity() {
             enterImmersiveMode()
             showSavedPlaybackErrorIfNeeded()
         }
+        if (connectionErrorDetail == null) {
+            connectionErrorDetail = preferences.getString(PlaybackStateStore.KEY_CONNECTION_ERROR, null)
+        }
         showPendingConnectionErrorIfNeeded()
 
         if (videoPrepared && !playbackStarted) {
@@ -443,6 +446,7 @@ class MainActivity : Activity() {
                 controller = connectedController
                 connectionAttempts = 0
                 connectionErrorDetail = null
+                preferences.edit().remove(PlaybackStateStore.KEY_CONNECTION_ERROR).apply()
                 connectionErrorDialog?.dismiss()
                 connectionErrorDialog = null
                 handler.removeCallbacks(retryControllerConnection)
@@ -481,6 +485,7 @@ class MainActivity : Activity() {
             handler.postDelayed(retryControllerConnection, retryDelay)
         } else {
             connectionErrorDetail = error.message ?: error.javaClass.simpleName
+            preferences.edit().putString(PlaybackStateStore.KEY_CONNECTION_ERROR, connectionErrorDetail).apply()
             if (activityResumed) showPendingConnectionErrorIfNeeded()
         }
     }
@@ -498,6 +503,7 @@ class MainActivity : Activity() {
             .setMessage("VideoShare could not connect to its playback service. Retry or choose a video again.")
             .setPositiveButton("Retry") { _, _ ->
                 connectionErrorDetail = null
+                preferences.edit().remove(PlaybackStateStore.KEY_CONNECTION_ERROR).apply()
                 connectionErrorDialog = null
                 connectionAttempts = 0
                 handler.removeCallbacks(retryControllerConnection)
@@ -505,6 +511,7 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Choose video") { _, _ ->
                 connectionErrorDetail = null
+                preferences.edit().remove(PlaybackStateStore.KEY_CONNECTION_ERROR).apply()
                 connectionErrorDialog = null
                 retryAfterControllerConnection = false
                 showChooseScreen(clearStoredSelection = true)
@@ -783,7 +790,10 @@ class MainActivity : Activity() {
     }
 
     private fun showChooseScreen(clearStoredSelection: Boolean) {
-        if (clearStoredSelection) connectionErrorDetail = null
+        if (clearStoredSelection) {
+            connectionErrorDetail = null
+            preferences.edit().remove(PlaybackStateStore.KEY_CONNECTION_ERROR).apply()
+        }
         handler.removeCallbacks(startPlayback)
         handoffResumeElapsedMs = null
         startCommandIssued = false
