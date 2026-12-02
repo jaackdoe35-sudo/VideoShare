@@ -57,33 +57,37 @@ class TestDocumentsProvider : DocumentsProvider() {
     ): ParcelFileDescriptor {
         require(documentId == DOCUMENT_ID) { "Unknown test document: $documentId" }
         require(mode == "r") { "Test document is read-only" }
-        val fixture = ensureFixture()
-        return ParcelFileDescriptor.open(fixture, ParcelFileDescriptor.MODE_READ_ONLY)
+        val pipe = ParcelFileDescriptor.createReliablePipe()
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        Thread({
+            try {
+                val output = ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)
+                output.write(fixtureBytes())
+                output.flush()
+                output.close()
+            } catch (error: Exception) {
+                try {
+                    writeEnd.closeWithError(error.message ?: "Unable to stream the bundled test fixture")
+                } catch (_: Exception) {
+                    // The pipe may already be closed.
+                }
+            }
+        }, "VideoShareTestFixture").apply { isDaemon = true }.start()
+        return readEnd
     }
 
     /**
-     * The provider owns its test fixture so DocumentsUI and instrumentation do
-     * not depend on sharing a cache file created by a different Context.
-     * Recreate it from the APK-bundled asset whenever the cache entry is absent.
+     * Read the synthetic video directly from the instrumentation APK. The
+     * provider streams these bytes through a pipe instead of writing to a
+     * private cache directory that may not exist for the test package.
      */
-    private fun ensureFixture(): File {
+    private fun fixtureBytes(): ByteArray {
         val providerContext = requireNotNull(context)
-        val cacheDir = providerContext.cacheDir
-        check(cacheDir.isDirectory || cacheDir.mkdirs()) {
-            "Test provider cache directory cannot be created: $cacheDir"
-        }
-        val fixture = File(cacheDir, FIXTURE_NAME)
-        if (!fixture.isFile || fixture.length() == 0L) {
-            val encoded = providerContext.assets.open(FIXTURE_ASSET)
-                .bufferedReader(Charsets.US_ASCII)
-                .use { it.readText() }
-            val bytes = Base64.decode(encoded, Base64.DEFAULT)
-            fixture.outputStream().use { it.write(bytes) }
-        }
-        check(fixture.isFile && fixture.length() > 0L) {
-            "Test fixture could not be created by the provider: $fixture"
-        }
-        return fixture
+        val encoded = providerContext.assets.open(FIXTURE_ASSET)
+            .bufferedReader(Charsets.US_ASCII)
+            .use { it.readText() }
+        return Base64.decode(encoded, Base64.DEFAULT)
     }
 
     private fun MatrixCursor.RowBuilder.addRootRow() {
@@ -97,7 +101,7 @@ class TestDocumentsProvider : DocumentsProvider() {
         add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DOCUMENT_ID)
         add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, FIXTURE_NAME)
         add(DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4")
-        add(DocumentsContract.Document.COLUMN_SIZE, ensureFixture().length())
+        add(DocumentsContract.Document.COLUMN_SIZE, fixtureBytes().size.toLong())
         add(DocumentsContract.Document.COLUMN_FLAGS, 0)
     }
 

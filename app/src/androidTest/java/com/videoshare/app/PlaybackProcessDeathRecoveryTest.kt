@@ -3,7 +3,6 @@ package com.videoshare.app
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Base64
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -17,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Two-phase process-death test.
@@ -38,17 +36,6 @@ class PlaybackProcessDeathRecoveryTest {
     @Test
     fun preparePlayingDocumentForExternalProcessDeath() {
         assertTrue("Could not reset process-recovery test state", preferences.edit().clear().commit())
-
-        val testCacheDir = instrumentation.context.cacheDir
-        assertTrue(
-            "Could not create instrumentation cache directory: $testCacheDir",
-            testCacheDir.isDirectory || testCacheDir.mkdirs()
-        )
-        val fixture = File(testCacheDir, TestDocumentsProvider.FIXTURE_NAME)
-        val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
-            .bufferedReader(Charsets.US_ASCII).use { it.readText() }
-        fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
-        assertTrue("Test video fixture was not created", fixture.isFile && fixture.length() > 0L)
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
@@ -180,7 +167,6 @@ class PlaybackProcessDeathRecoveryTest {
         } catch (_: Exception) {
             // Cleanup must not hide the recovery result.
         }
-        File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME).delete()
     }
 
     private fun controller(activity: MainActivity): MediaController? =
@@ -236,7 +222,6 @@ class PlaybackProcessDeathRecoveryTest {
     }
 
     companion object {
-        private const val FIXTURE_ASSET = "handoff_fixture.mp4.b64"
         private const val POSITION_TOLERANCE_MS = 1_800L
     }
 }
