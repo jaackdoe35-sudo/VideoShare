@@ -57,15 +57,19 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
 
     @Override
     public Cursor queryRoots(String[] projection) {
-        String[] columns = projection != null ? projection : DEFAULT_ROOT_PROJECTION;
+        String[] columns = DocumentProjection.normalize(projection, DEFAULT_ROOT_PROJECTION);
         MatrixCursor cursor = new MatrixCursor(columns);
         MatrixCursor.RowBuilder row = cursor.newRow();
-        row.add(DocumentsContract.Root.COLUMN_ROOT_ID, ROOT_ID);
-        row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_ID);
-        row.add(DocumentsContract.Root.COLUMN_TITLE, "VideoShare Test Provider");
-        row.add(DocumentsContract.Root.COLUMN_FLAGS, DocumentsContract.Root.FLAG_LOCAL_ONLY);
-        row.add(DocumentsContract.Root.COLUMN_MIME_TYPES, "video/*");
-        row.add(DocumentsContract.Root.COLUMN_AVAILABLE_BYTES, 1_000_000L);
+        addProjectedValue(row, columns, DocumentsContract.Root.COLUMN_ROOT_ID, ROOT_ID);
+        addProjectedValue(row, columns, DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_ID);
+        addProjectedValue(row, columns, DocumentsContract.Root.COLUMN_TITLE, "VideoShare Test Provider");
+        addProjectedValue(
+                row,
+                columns,
+                DocumentsContract.Root.COLUMN_FLAGS,
+                DocumentsContract.Root.FLAG_LOCAL_ONLY);
+        addProjectedValue(row, columns, DocumentsContract.Root.COLUMN_MIME_TYPES, "video/*");
+        addProjectedValue(row, columns, DocumentsContract.Root.COLUMN_AVAILABLE_BYTES, 1_000_000L);
         return cursor;
     }
 
@@ -76,13 +80,13 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
             throw new FileNotFoundException("Unknown test document: " + documentId);
         }
 
-        MatrixCursor cursor = new MatrixCursor(
-                projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
+        String[] columns = DocumentProjection.normalize(projection, DEFAULT_DOCUMENT_PROJECTION);
+        MatrixCursor cursor = new MatrixCursor(columns);
         MatrixCursor.RowBuilder row = cursor.newRow();
         if (ROOT_ID.equals(documentId)) {
-            addRootRow(row);
+            addRootDocumentRow(row, columns);
         } else {
-            addFixtureRow(row);
+            addFixtureRow(row, columns);
         }
         return cursor;
     }
@@ -96,9 +100,9 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
             throw new FileNotFoundException("Unknown test folder: " + parentDocumentId);
         }
 
-        MatrixCursor cursor = new MatrixCursor(
-                projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
-        addFixtureRow(cursor.newRow());
+        String[] columns = DocumentProjection.normalize(projection, DEFAULT_DOCUMENT_PROJECTION);
+        MatrixCursor cursor = new MatrixCursor(columns);
+        addFixtureRow(cursor.newRow(), columns);
         return cursor;
     }
 
@@ -146,21 +150,47 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
         return readEnd;
     }
 
-    private void addRootRow(MatrixCursor.RowBuilder row) {
-        row.add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, ROOT_ID);
-        row.add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, "VideoShare Test Provider");
-        row.add(
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.MIME_TYPE_DIR);
-        row.add(DocumentsContract.Document.COLUMN_FLAGS, 0);
+    private static void addProjectedValue(
+            MatrixCursor.RowBuilder row,
+            String[] columns,
+            String column,
+            Object value) {
+        if (DocumentProjection.includes(columns, column)) {
+            row.add(column, value);
+        }
     }
 
-    private void addFixtureRow(MatrixCursor.RowBuilder row) throws FileNotFoundException {
-        row.add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DOCUMENT_ID);
-        row.add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, FIXTURE_NAME);
-        row.add(DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4");
-        row.add(DocumentsContract.Document.COLUMN_SIZE, (long) fixtureBytes().length);
-        row.add(DocumentsContract.Document.COLUMN_FLAGS, 0);
+    private void addRootDocumentRow(MatrixCursor.RowBuilder row, String[] columns) {
+        addProjectedValue(row, columns, DocumentsContract.Document.COLUMN_DOCUMENT_ID, ROOT_ID);
+        addProjectedValue(
+                row,
+                columns,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                "VideoShare Test Provider");
+        addProjectedValue(
+                row,
+                columns,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.MIME_TYPE_DIR);
+        addProjectedValue(row, columns, DocumentsContract.Document.COLUMN_FLAGS, 0);
+    }
+
+    private void addFixtureRow(MatrixCursor.RowBuilder row, String[] columns)
+            throws FileNotFoundException {
+        addProjectedValue(
+                row, columns, DocumentsContract.Document.COLUMN_DOCUMENT_ID, DOCUMENT_ID);
+        addProjectedValue(
+                row, columns, DocumentsContract.Document.COLUMN_DISPLAY_NAME, FIXTURE_NAME);
+        addProjectedValue(
+                row, columns, DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4");
+        if (DocumentProjection.includes(columns, DocumentsContract.Document.COLUMN_SIZE)) {
+            addProjectedValue(
+                    row,
+                    columns,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    (long) fixtureBytes().length);
+        }
+        addProjectedValue(row, columns, DocumentsContract.Document.COLUMN_FLAGS, 0);
     }
 
     private byte[] fixtureBytes() throws FileNotFoundException {
