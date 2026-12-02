@@ -46,11 +46,18 @@ class PlaybackProcessDeathRecoveryTest {
             }
 
             val device = UiDevice.getInstance(instrumentation)
-            assertTrue(
-                "Android document picker did not display the test provider",
-                device.wait(Until.hasObject(By.textContains("VideoShare Test Provider")), 10_000L)
+            // ACTION_OPEN_DOCUMENT initially opens on Recent. The provider is
+            // available in DocumentsUI's roots drawer, not on that first page.
+            val rootsButton = device.wait(Until.findObject(By.desc("Show roots")), 5_000L)
+            assertTrue("Android document picker did not expose its roots drawer", rootsButton != null)
+            requireNotNull(rootsButton).click()
+
+            val testProviderRoot = device.wait(
+                Until.findObject(By.text("VideoShare Test Provider")),
+                5_000L
             )
-            device.findObject(By.textContains("VideoShare Test Provider")).click()
+            assertTrue("Test provider was not listed in the document picker roots", testProviderRoot != null)
+            requireNotNull(testProviderRoot).click()
             assertTrue(
                 "Test document was not listed by the provider",
                 device.wait(Until.hasObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)), 8_000L)
