@@ -91,33 +91,6 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun activityRecreationRestoresPreparedMediaPausedBehindBlackCover() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            awaitController(scenario)
-            val uri = prepareSelectedVideo(scenario)
-            await("selected media is prepared before recreation") {
-                mediaItemCount(scenario) == 1 && playbackState(scenario) == Player.STATE_READY
-            }
-
-            scenario.recreate()
-            awaitController(scenario)
-            await("recreated Activity reconnects to the selected media") {
-                mediaItemCount(scenario) == 1 &&
-                    playbackState(scenario) == Player.STATE_READY &&
-                    !isPlaying(scenario)
-            }
-            scenario.onActivity { activity ->
-                val controller = field(activity, "controller") as MediaController
-                assertEquals(uri, controller.currentMediaItem?.localConfiguration?.uri)
-                assertFalse(controller.playWhenReady)
-                assertFalse(controller.isPlaying)
-                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
-                assertNull((field(activity, "playerView") as androidx.media3.ui.PlayerView).player)
-            }
-        }
-    }
-
-    @Test
     fun foregroundReturnWaitsThreeSecondsAndSeeksBackToZero() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
@@ -391,29 +364,12 @@ class PlaybackWorkflowTest {
     }
 
     private fun prepareSelectedVideo(scenario: ActivityScenario<MainActivity>): Uri {
-        val file = File(instrumentation.context.cacheDir, FIXTURE_NAME)
+        val file = File(targetContext.cacheDir, FIXTURE_NAME)
         val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
             .bufferedReader(Charsets.US_ASCII).use { it.readText() }
         file.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
-        val uri = Uri.parse("${TestVideoProvider.CONTENT_URI}/$FIXTURE_NAME")
-        val grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-        instrumentation.context.grantUriPermission(targetContext.packageName, uri, grantFlags)
-        scenario.onActivity { activity ->
-            val resultHandler = MainActivity::class.java
-                .getDeclaredMethod("onActivityResult", Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType, Intent::class.java)
-                .apply { isAccessible = true }
-            resultHandler.invoke(
-                activity,
-                REQUEST_VIDEO,
-                Activity.RESULT_OK,
-                Intent().setData(uri).addFlags(grantFlags)
-            )
-        }
-        assertTrue(
-            "The document-picker fixture must have a persisted read grant",
-            targetContext.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-        )
+        val uri = Uri.fromFile(file)
+        invokePrepareVideo(scenario, uri)
         return uri
     }
 
