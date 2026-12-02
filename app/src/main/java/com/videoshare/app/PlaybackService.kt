@@ -243,6 +243,7 @@ internal object PlaybackStateStore {
     const val KEY_PENDING_START = "pending_delayed_start"
     const val KEY_PENDING_START_AT = "pending_delayed_start_at"
     const val KEY_PLAYBACK_ERROR = "playback_error"
+    const val KEY_CONNECTION_ERROR = "connection_error"
 
     fun preferences(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
