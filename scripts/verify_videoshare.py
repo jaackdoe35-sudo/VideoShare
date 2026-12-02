@@ -105,6 +105,10 @@ def main() -> int:
             "Activity records confirmed playback after the player reports isPlaying")
     require("player.isPlaying && player.playbackState != Player.STATE_ENDED" in service_source,
             "Service persists actual playback rather than playWhenReady requests")
+    require("HandoffPolicy.shouldPersistPlayerState(selectedUri, currentUri)" in service_source,
+            "Service cannot overwrite a newer Activity selection with an old player checkpoint")
+    require("KEY_CONNECTION_ERROR" in activity and "showPendingConnectionErrorIfNeeded()" in activity,
+            "Exhausted service-connection errors survive lifecycle pauses and are surfaced on resume")
     require("useController = false" in activity,
             "Player controls are disabled")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
