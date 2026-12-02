@@ -6,6 +6,7 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
+import android.util.Base64
 import java.io.File
 
 /**
@@ -56,9 +57,29 @@ class TestDocumentsProvider : DocumentsProvider() {
     ): ParcelFileDescriptor {
         require(documentId == DOCUMENT_ID) { "Unknown test document: $documentId" }
         require(mode == "r") { "Test document is read-only" }
-        val fixture = File(requireNotNull(context).cacheDir, FIXTURE_NAME)
-        check(fixture.isFile) { "Test fixture has not been created: $fixture" }
+        val fixture = ensureFixture()
         return ParcelFileDescriptor.open(fixture, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    /**
+     * The provider owns its test fixture so DocumentsUI and instrumentation do
+     * not depend on sharing a cache file created by a different Context.
+     * Recreate it from the APK-bundled asset whenever the cache entry is absent.
+     */
+    private fun ensureFixture(): File {
+        val providerContext = requireNotNull(context)
+        val fixture = File(providerContext.cacheDir, FIXTURE_NAME)
+        if (!fixture.isFile || fixture.length() == 0L) {
+            val encoded = providerContext.assets.open(FIXTURE_ASSET)
+                .bufferedReader(Charsets.US_ASCII)
+                .use { it.readText() }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            fixture.outputStream().use { it.write(bytes) }
+        }
+        check(fixture.isFile && fixture.length() > 0L) {
+            "Test fixture could not be created by the provider: $fixture"
+        }
+        return fixture
     }
 
     private fun MatrixCursor.RowBuilder.addRootRow() {
@@ -72,7 +93,7 @@ class TestDocumentsProvider : DocumentsProvider() {
         add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DOCUMENT_ID)
         add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, FIXTURE_NAME)
         add(DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4")
-        add(DocumentsContract.Document.COLUMN_SIZE, File(requireNotNull(context).cacheDir, FIXTURE_NAME).length())
+        add(DocumentsContract.Document.COLUMN_SIZE, ensureFixture().length())
         add(DocumentsContract.Document.COLUMN_FLAGS, 0)
     }
 
@@ -81,6 +102,7 @@ class TestDocumentsProvider : DocumentsProvider() {
         const val ROOT_ID = "videoshare-test-root"
         const val DOCUMENT_ID = "handoff-fixture"
         const val FIXTURE_NAME = "videoshare-picker-fixture.mp4"
+        private const val FIXTURE_ASSET = "handoff_fixture.mp4.b64"
 
         private val DEFAULT_ROOT_PROJECTION = arrayOf(
             DocumentsContract.Root.COLUMN_ROOT_ID,
