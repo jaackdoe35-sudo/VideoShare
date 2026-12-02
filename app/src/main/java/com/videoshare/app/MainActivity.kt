@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var activityResumed = false
     private var activityStarted = false
     private var connectionAttempts = 0
+    private var connectionErrorDetail: String? = null
     private var handoffResumeElapsedMs: Long? = null
     private var retryAfterControllerConnection = false
     private var playbackErrorDialog: AlertDialog? = null
@@ -217,6 +218,7 @@ class MainActivity : Activity() {
         if (!activityResumed || !videoPrepared ||
             !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) ||
             !preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank() ||
+            !connectionErrorDetail.isNullOrBlank() ||
             startCommandIssued
         ) return@Runnable
 
@@ -362,6 +364,7 @@ class MainActivity : Activity() {
             enterImmersiveMode()
             showSavedPlaybackErrorIfNeeded()
         }
+        showPendingConnectionErrorIfNeeded()
 
         if (videoPrepared && !playbackStarted) {
             val pending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
@@ -439,6 +442,9 @@ class MainActivity : Activity() {
                 val connectedController = future.get()
                 controller = connectedController
                 connectionAttempts = 0
+                connectionErrorDetail = null
+                connectionErrorDialog?.dismiss()
+                connectionErrorDialog = null
                 handler.removeCallbacks(retryControllerConnection)
                 connectedController.addListener(playerListener)
                 if (retryAfterControllerConnection) {
@@ -473,9 +479,16 @@ class MainActivity : Activity() {
         if (retryDelay != null) {
             handler.removeCallbacks(retryControllerConnection)
             handler.postDelayed(retryControllerConnection, retryDelay)
-        } else if (activityResumed) {
-            showConnectionErrorDialog(error.message)
+        } else {
+            connectionErrorDetail = error.message ?: error.javaClass.simpleName
+            if (activityResumed) showPendingConnectionErrorIfNeeded()
         }
+    }
+
+    private fun showPendingConnectionErrorIfNeeded() {
+        val detail = connectionErrorDetail ?: return
+        if (!preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()) return
+        showConnectionErrorDialog(detail)
     }
 
     private fun showConnectionErrorDialog(detail: String? = null) {
@@ -484,11 +497,15 @@ class MainActivity : Activity() {
             .setTitle("Playback service unavailable")
             .setMessage("VideoShare could not connect to its playback service. Retry or choose a video again.")
             .setPositiveButton("Retry") { _, _ ->
+                connectionErrorDetail = null
+                connectionErrorDialog = null
                 connectionAttempts = 0
                 handler.removeCallbacks(retryControllerConnection)
                 connectPlaybackService()
             }
             .setNegativeButton("Choose video") { _, _ ->
+                connectionErrorDetail = null
+                connectionErrorDialog = null
                 retryAfterControllerConnection = false
                 showChooseScreen(clearStoredSelection = true)
             }
@@ -515,6 +532,9 @@ class MainActivity : Activity() {
 
     private fun retryCurrentVideo() {
         val uri = selectedUri ?: return
+        connectionErrorDetail = null
+        connectionErrorDialog?.dismiss()
+        connectionErrorDialog = null
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(playbackStartWatchdog)
         startCommandIssued = false
@@ -763,6 +783,7 @@ class MainActivity : Activity() {
     }
 
     private fun showChooseScreen(clearStoredSelection: Boolean) {
+        if (clearStoredSelection) connectionErrorDetail = null
         handler.removeCallbacks(startPlayback)
         handoffResumeElapsedMs = null
         startCommandIssued = false
@@ -802,7 +823,9 @@ class MainActivity : Activity() {
     }
 
     private fun schedulePlaybackIfArmed() {
-        if (!activityResumed || !videoPrepared || playbackStarted || startCommandIssued) return
+        if (!activityResumed || !videoPrepared || playbackStarted || startCommandIssued ||
+            !connectionErrorDetail.isNullOrBlank()
+        ) return
         if (!preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()) {
             clearPendingPlaybackStart()
             handoffResumeElapsedMs = null
