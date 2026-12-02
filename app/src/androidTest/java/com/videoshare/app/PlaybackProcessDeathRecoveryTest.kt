@@ -39,7 +39,12 @@ class PlaybackProcessDeathRecoveryTest {
     fun preparePlayingDocumentForExternalProcessDeath() {
         assertTrue("Could not reset process-recovery test state", preferences.edit().clear().commit())
 
-        val fixture = File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
+        val testCacheDir = instrumentation.context.cacheDir
+        assertTrue(
+            "Could not create instrumentation cache directory: $testCacheDir",
+            testCacheDir.isDirectory || testCacheDir.mkdirs()
+        )
+        val fixture = File(testCacheDir, TestDocumentsProvider.FIXTURE_NAME)
         val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
             .bufferedReader(Charsets.US_ASCII).use { it.readText() }
         fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
