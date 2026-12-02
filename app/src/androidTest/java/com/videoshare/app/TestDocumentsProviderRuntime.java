@@ -1,0 +1,192 @@
+package com.videoshare.app;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.MatrixCursor;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsProvider;
+import android.util.Base64;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Java-backed test DocumentsProvider.
+ *
+ * The provider is loaded by Android as a content-provider component from the
+ * instrumentation APK. Keeping this component in Java avoids requiring the
+ * Kotlin runtime from the provider process class loader.
+ */
+public final class TestDocumentsProviderRuntime extends DocumentsProvider {
+    public static final String AUTHORITY = "com.videoshare.app.test.documents";
+    public static final String ROOT_ID = "videoshare-test-root";
+    public static final String DOCUMENT_ID = "handoff-fixture";
+    public static final String FIXTURE_NAME = "videoshare-picker-fixture.mp4";
+
+    private static final String FIXTURE_ASSET = "handoff_fixture.mp4.b64";
+
+    private static final String[] DEFAULT_ROOT_PROJECTION = {
+            DocumentsContract.Root.COLUMN_ROOT_ID,
+            DocumentsContract.Root.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Root.COLUMN_TITLE,
+            DocumentsContract.Root.COLUMN_FLAGS,
+            DocumentsContract.Root.COLUMN_MIME_TYPES,
+            DocumentsContract.Root.COLUMN_AVAILABLE_BYTES
+    };
+
+    private static final String[] DEFAULT_DOCUMENT_PROJECTION = {
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_FLAGS
+    };
+
+    @Override
+    public boolean onCreate() {
+        return true;
+    }
+
+    @Override
+    public Cursor queryRoots(String[] projection) {
+        String[] columns = projection != null ? projection : DEFAULT_ROOT_PROJECTION;
+        MatrixCursor cursor = new MatrixCursor(columns);
+        MatrixCursor.RowBuilder row = cursor.newRow();
+        row.add(DocumentsContract.Root.COLUMN_ROOT_ID, ROOT_ID);
+        row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_ID);
+        row.add(DocumentsContract.Root.COLUMN_TITLE, "VideoShare Test Provider");
+        row.add(DocumentsContract.Root.COLUMN_FLAGS, DocumentsContract.Root.FLAG_LOCAL_ONLY);
+        row.add(DocumentsContract.Root.COLUMN_MIME_TYPES, "video/*");
+        row.add(DocumentsContract.Root.COLUMN_AVAILABLE_BYTES, 1_000_000L);
+        return cursor;
+    }
+
+    @Override
+    public Cursor queryDocument(String documentId, String[] projection)
+            throws FileNotFoundException {
+        if (!ROOT_ID.equals(documentId) && !DOCUMENT_ID.equals(documentId)) {
+            throw new FileNotFoundException("Unknown test document: " + documentId);
+        }
+
+        MatrixCursor cursor = new MatrixCursor(
+                projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
+        MatrixCursor.RowBuilder row = cursor.newRow();
+        if (ROOT_ID.equals(documentId)) {
+            addRootRow(row);
+        } else {
+            addFixtureRow(row);
+        }
+        return cursor;
+    }
+
+    @Override
+    public Cursor queryChildDocuments(
+            String parentDocumentId,
+            String[] projection,
+            String sortOrder) throws FileNotFoundException {
+        if (!ROOT_ID.equals(parentDocumentId)) {
+            throw new FileNotFoundException("Unknown test folder: " + parentDocumentId);
+        }
+
+        MatrixCursor cursor = new MatrixCursor(
+                projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
+        addFixtureRow(cursor.newRow());
+        return cursor;
+    }
+
+    @Override
+    public ParcelFileDescriptor openDocument(
+            String documentId,
+            String mode,
+            CancellationSignal signal) throws FileNotFoundException {
+        if (!DOCUMENT_ID.equals(documentId)) {
+            throw new FileNotFoundException("Unknown test document: " + documentId);
+        }
+        if (!"r".equals(mode)) {
+            throw new FileNotFoundException("Test document is read-only");
+        }
+
+        final ParcelFileDescriptor[] pipe;
+        try {
+            pipe = ParcelFileDescriptor.createReliablePipe();
+        } catch (IOException error) {
+            FileNotFoundException failure =
+                    new FileNotFoundException("Unable to create fixture pipe");
+            failure.initCause(error);
+            throw failure;
+        }
+
+        final ParcelFileDescriptor readEnd = pipe[0];
+        final ParcelFileDescriptor writeEnd = pipe[1];
+        Thread writer = new Thread(() -> {
+            try (OutputStream output =
+                         new ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)) {
+                output.write(fixtureBytes());
+                output.flush();
+            } catch (Exception error) {
+                try {
+                    String message = error.getMessage();
+                    writeEnd.closeWithError(
+                            message != null ? message : "Unable to stream the bundled test fixture");
+                } catch (IOException ignored) {
+                    // The pipe may already be closed.
+                }
+            }
+        }, "VideoShareTestFixture");
+        writer.setDaemon(true);
+        writer.start();
+        return readEnd;
+    }
+
+    private void addRootRow(MatrixCursor.RowBuilder row) {
+        row.add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, ROOT_ID);
+        row.add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, "VideoShare Test Provider");
+        row.add(
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.MIME_TYPE_DIR);
+        row.add(DocumentsContract.Document.COLUMN_FLAGS, 0);
+    }
+
+    private void addFixtureRow(MatrixCursor.RowBuilder row) throws FileNotFoundException {
+        row.add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DOCUMENT_ID);
+        row.add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, FIXTURE_NAME);
+        row.add(DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4");
+        row.add(DocumentsContract.Document.COLUMN_SIZE, (long) fixtureBytes().length);
+        row.add(DocumentsContract.Document.COLUMN_FLAGS, 0);
+    }
+
+    private byte[] fixtureBytes() throws FileNotFoundException {
+        Context providerContext = getContext();
+        if (providerContext == null) {
+            throw new FileNotFoundException("Test provider context is unavailable");
+        }
+
+        try (InputStream input = providerContext.getAssets().open(FIXTURE_ASSET);
+             InputStreamReader inputReader =
+                     new InputStreamReader(input, StandardCharsets.US_ASCII);
+             BufferedReader reader = new BufferedReader(inputReader);
+             ByteArrayOutputStream encoded = new ByteArrayOutputStream()) {
+            char[] chars = new char[4096];
+            int count;
+            while ((count = reader.read(chars)) != -1) {
+                for (int index = 0; index < count; index++) {
+                    encoded.write((byte) chars[index]);
+                }
+            }
+            return Base64.decode(encoded.toByteArray(), Base64.DEFAULT);
+        } catch (IOException error) {
+            FileNotFoundException failure =
+                    new FileNotFoundException("Unable to read the bundled test fixture");
+            failure.initCause(error);
+            throw failure;
+        }
+    }
+}
