@@ -121,7 +121,7 @@ jobs:
           gradle --no-daemon :app:dependencies --configuration debugAndroidTestRuntimeClasspath \
             | tee test-diagnostics/androidTest-runtime-dependencies.txt
           grep -q "org.jetbrains.kotlin:kotlin-stdlib" test-diagnostics/androidTest-runtime-dependencies.txt
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$TEST_APK" AndroidManifest.xml \
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$TEST_APK" \
             | tee test-diagnostics/androidTest-apk-manifest.txt
           grep -q "TestDocumentsProviderRuntime" test-diagnostics/androidTest-apk-manifest.txt
           mkdir -p test-diagnostics/test-apk-dex
