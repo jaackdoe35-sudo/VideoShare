@@ -141,6 +141,7 @@ class MainActivity : Activity() {
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
+            if (!isCurrentSelection()) return
             // Ignore a late renderer callback from a paused or detached surface.
             // Only an actual frame rendered during active playback may uncover
             // the video and satisfy the first-frame watchdog.
@@ -153,12 +154,14 @@ class MainActivity : Activity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (!isCurrentSelection()) return
             if (playbackState == Player.STATE_READY && controller?.isPlaying == true) {
                 attachPlayerSurface()
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isCurrentSelection()) return
             playbackStarted = isPlaying
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
@@ -183,6 +186,7 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            if (!isCurrentSelection()) return
             playbackStarted = false
             firstFrameRendered = false
             startCommandIssued = false
@@ -198,6 +202,7 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!isCurrentSelection()) return
             // Attach the surface on a play request so the first frame can render
             // behind the black cover. Only isPlaying persists success.
             if (playWhenReady) {
@@ -212,6 +217,17 @@ class MainActivity : Activity() {
                 detachPlayerSurface()
             }
         }
+    }
+
+    private fun isCurrentSelection(): Boolean {
+        val activeController = controller ?: return false
+        val currentUri = try {
+            activeController.currentMediaItem?.localConfiguration?.uri?.toString()
+        } catch (_: Exception) {
+            return false
+        }
+        val storedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+        return HandoffPolicy.shouldPersistPlayerState(storedUri, currentUri)
     }
 
     private val startPlayback = Runnable {
