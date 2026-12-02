@@ -53,9 +53,9 @@ class PlaybackProcessDeathRecoveryTest {
             device.findObject(By.textContains("VideoShare Test Provider")).click()
             assertTrue(
                 "Test document was not listed by the provider",
-                device.wait(Until.hasObject(By.text(TestDocumentsProvider.FIXTURE_NAME)), 8_000L)
+                device.wait(Until.hasObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)), 8_000L)
             )
-            device.findObject(By.text(TestDocumentsProvider.FIXTURE_NAME)).click()
+            device.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)).click()
 
             await("picker selection is saved", 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
@@ -63,7 +63,7 @@ class PlaybackProcessDeathRecoveryTest {
             val selectedUri = Uri.parse(
                 requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
             )
-            assertEquals(TestDocumentsProvider.AUTHORITY, selectedUri.authority)
+            assertEquals(TestDocumentsProviderRuntime.AUTHORITY, selectedUri.authority)
             assertTrue(
                 "Selected URI must have a persisted read grant",
                 targetContext.contentResolver.persistedUriPermissions.any {
