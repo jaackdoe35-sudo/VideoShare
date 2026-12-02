@@ -14,6 +14,9 @@ import androidx.media3.session.MediaController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -314,6 +317,55 @@ class PlaybackWorkflowTest {
                 isPlaying(scenario)
             }
             assertTrue(SystemClock.elapsedRealtime() - resumedAt >= 2_800L)
+        }
+    }
+
+    @Test
+    fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
+        val fixture = File(targetContext.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
+        val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
+            .bufferedReader(Charsets.US_ASCII).use { it.readText() }
+        fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            scenario.onActivity { activity ->
+                val chooseVideo = MainActivity::class.java
+                    .getDeclaredMethod("chooseVideo").apply { isAccessible = true }
+                chooseVideo.invoke(activity)
+            }
+
+            val device = UiDevice.getInstance(instrumentation)
+            val pickerReady = device.wait(
+                Until.hasObject(By.textContains("VideoShare Test Provider")),
+                10_000L
+            )
+            assertTrue("Android document picker did not display the test provider", pickerReady)
+            device.findObject(By.textContains("VideoShare Test Provider")).click()
+            assertTrue(
+                "Test document was not listed by the provider",
+                device.wait(Until.hasObject(By.text(TestDocumentsProvider.FIXTURE_NAME)), 8_000L)
+            )
+            device.findObject(By.text(TestDocumentsProvider.FIXTURE_NAME)).click()
+
+            await("picker returns a selected document URI", timeoutMs = 10_000L) {
+                !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
+            }
+            val selected = Uri.parse(
+                requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
+            )
+            assertEquals(TestDocumentsProvider.AUTHORITY, selected.authority)
+            assertTrue(
+                "Selected document URI does not have a persisted read grant",
+                targetContext.contentResolver.persistedUriPermissions.any {
+                    it.uri == selected && it.isReadPermission
+                }
+            )
+            await("provider-backed video becomes prepared", timeoutMs = 12_000L) {
+                playbackState(scenario) == Player.STATE_READY && mediaItemCount(scenario) == 1
+            }
+            assertFalse("Selected video must remain paused behind the black cover", isPlaying(scenario))
+            assertEquals(View.VISIBLE, coverVisibility(scenario))
         }
     }
 
