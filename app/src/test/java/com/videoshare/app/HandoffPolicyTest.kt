@@ -62,4 +62,13 @@ class HandoffPolicyTest {
         assertNull(HandoffPolicy.controllerRetryDelayMs(0))
         assertNull(HandoffPolicy.controllerRetryDelayMs(5))
     }
+
+    @Test fun serviceOnlyPersistsStateForTheCurrentlySelectedUri() {
+        val selected = "content://videos/selected"
+        assertTrue(HandoffPolicy.shouldPersistPlayerState(selected, selected))
+        assertFalse(HandoffPolicy.shouldPersistPlayerState(selected, "content://videos/previous"))
+        assertFalse(HandoffPolicy.shouldPersistPlayerState(null, selected))
+        assertFalse(HandoffPolicy.shouldPersistPlayerState(selected, null))
+        assertFalse(HandoffPolicy.shouldPersistPlayerState("", selected))
+    }
 }
