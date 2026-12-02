@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.view.View
+import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -92,6 +93,11 @@ class PlaybackWorkflowTest {
                 assertFalse(controller.playWhenReady)
                 assertFalse(controller.isPlaying)
                 assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
+                assertEquals(
+                    "A selected but paused video must not keep the phone screen awake",
+                    0,
+                    activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                )
                 assertNull((field(activity, "playerView") as androidx.media3.ui.PlayerView).player)
             }
         }
