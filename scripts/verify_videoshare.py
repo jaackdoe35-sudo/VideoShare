@@ -95,8 +95,11 @@ def main() -> int:
             "Retry resumes after a successful service reconnection")
     require("schedulePlaybackIfArmed()" in activity and "handoffResumeElapsedMs" in activity,
             "Foreground return schedules the pending playback handoff")
-    require("KEY_PENDING_START" in activity and "KEY_PENDING_START_AT" in activity,
-            "Pending handoff state is persisted across Activity lifecycle changes")
+    require("KEY_PENDING_START" in activity and
+            "KEY_PENDING_START_ELAPSED_MS" in activity and
+            "KEY_PENDING_START_BOOT_COUNT" in activity and
+            "Settings.Global.BOOT_COUNT" in activity,
+            "Pending handoff state is persisted with monotonic time and boot identity")
     require("HandoffPolicy.remainingStartDelayMs" in activity and "HandoffPolicy.isPendingFresh" in activity,
             "Foreground playback delay and stale pending handoffs are bounded")
     require("override fun onPause()" in activity and "override fun onResume()" in activity,
@@ -126,8 +129,9 @@ def main() -> int:
             "Playback position and play state are persisted")
     require("SessionAccessPolicy.isAllowed(" in service_source and
             "MEDIA_BUTTON_FALLBACK_TYPE = \"android.intent.action.MEDIA_BUTTON\"" in service_source and
+            "CRASH_RECOVERY_FALLBACK_TYPE = \"androidx.media3.session.sticky.crash\"" in service_source and
             "controllerInfo.connectionHints.getString(" in service_source,
-            "Only trusted controllers and Media3's documented media-button fallback can obtain the session")
+            "Only trusted controllers and Media3's exact media-button/crash-recovery fallbacks can obtain the session")
 
     require("START_DELAY_MS = 3_000L" in policy and "MAX_PENDING_AGE_MS" in policy,
             "Foreground handoff uses a three-second delay and expiry bound")

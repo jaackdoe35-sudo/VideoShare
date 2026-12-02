@@ -58,4 +58,29 @@ class SessionAccessPolicyTest {
             )
         )
     }
+
+    @Test
+    fun allowsOnlyMedia3CrashRecoveryFallback() {
+        assertTrue(
+            SessionAccessPolicy.isAllowed(
+                isTrusted = false,
+                packageName = "androidx.media3.session.MediaSessionService",
+                controllerInfoType = "androidx.media3.session.sticky.crash"
+            )
+        )
+        assertFalse(
+            SessionAccessPolicy.isAllowed(
+                isTrusted = false,
+                packageName = "androidx.media3.session.MediaSessionService",
+                controllerInfoType = "androidx.media3.session.sticky.UNRELATED"
+            )
+        )
+        assertFalse(
+            SessionAccessPolicy.isAllowed(
+                isTrusted = false,
+                packageName = "com.example.controller",
+                controllerInfoType = "androidx.media3.session.sticky.crash"
+            )
+        )
+    }
 }

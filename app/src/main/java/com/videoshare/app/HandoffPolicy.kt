@@ -38,9 +38,15 @@ internal object HandoffPolicy {
         return (START_DELAY_MS - (nowElapsedMs - resumedAtElapsedMs)).coerceAtLeast(0L)
     }
 
-    fun isPendingFresh(pendingAtWallClockMs: Long, nowWallClockMs: Long): Boolean {
-        if (pendingAtWallClockMs <= 0L || nowWallClockMs < pendingAtWallClockMs) return false
-        return nowWallClockMs - pendingAtWallClockMs <= MAX_PENDING_AGE_MS
+    fun isPendingFresh(
+        pendingAtElapsedMs: Long,
+        pendingBootCount: Int,
+        nowElapsedMs: Long,
+        currentBootCount: Int
+    ): Boolean {
+        if (pendingAtElapsedMs <= 0L || pendingBootCount < 0 || currentBootCount < 0) return false
+        if (pendingBootCount != currentBootCount || nowElapsedMs < pendingAtElapsedMs) return false
+        return nowElapsedMs - pendingAtElapsedMs <= MAX_PENDING_AGE_MS
     }
 
     fun controllerRetryDelayMs(attempt: Int): Long? {

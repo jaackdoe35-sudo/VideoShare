@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -237,9 +238,7 @@ class MainActivity : Activity() {
             !connectionErrorDetail.isNullOrBlank() ||
             startCommandIssued
         ) return@Runnable
-
-        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-        if (!HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
+        if (!isPendingHandoffFresh()) {
             clearPendingPlaybackStart()
             handoffResumeElapsedMs = null
             return@Runnable
@@ -327,10 +326,31 @@ class MainActivity : Activity() {
         if (activityResumed) showPlaybackErrorDialog(detail)
     }
 
+    private fun currentBootCount(): Int = try {
+        Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+    } catch (_: Exception) {
+        -1
+    }
+
+    private fun isPendingHandoffFresh(): Boolean = HandoffPolicy.isPendingFresh(
+        pendingAtElapsedMs = preferences.getLong(
+            PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS,
+            0L
+        ),
+        pendingBootCount = preferences.getInt(
+            PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT,
+            -1
+        ),
+        nowElapsedMs = SystemClock.elapsedRealtime(),
+        currentBootCount = currentBootCount()
+    )
+
     private fun clearPendingPlaybackStart() {
         preferences.edit()
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
+            .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
             .apply()
     }
 
@@ -387,10 +407,9 @@ class MainActivity : Activity() {
 
         if (videoPrepared && !playbackStarted) {
             val pending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
             val savedError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
             if (pending && savedError.isNullOrBlank() &&
-                HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())
+                isPendingHandoffFresh()
             ) {
                 handoffResumeElapsedMs = SystemClock.elapsedRealtime()
                 schedulePlaybackIfArmed()
@@ -412,11 +431,16 @@ class MainActivity : Activity() {
                 playbackRequested = controller?.playWhenReady == true
             ) && savedError.isNullOrBlank()) {
             val alreadyPending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-            if (!alreadyPending || !HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
+            if (!alreadyPending || !isPendingHandoffFresh()) {
+                val bootCount = currentBootCount()
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                    .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
+                    .putLong(
+                        PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS,
+                        SystemClock.elapsedRealtime()
+                    )
+                    .putInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, bootCount)
+                    .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS_LEGACY)
                     .apply()
             }
         } else if (!savedError.isNullOrBlank()) {
@@ -749,7 +773,9 @@ class MainActivity : Activity() {
             .remove(PlaybackStateStore.KEY_POSITION_MS)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
+            .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
             .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED").apply()
     }
 
@@ -782,7 +808,9 @@ class MainActivity : Activity() {
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
+            .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
             .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
             .apply()
         if (previousUri != null && previousUri != uri) {
@@ -826,7 +854,9 @@ class MainActivity : Activity() {
                 .remove(PlaybackStateStore.KEY_POSITION_MS)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
+            .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
                 .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
                 .apply()
             val activeController = controller
@@ -860,8 +890,7 @@ class MainActivity : Activity() {
         if (!preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)) return
 
         val resumedAt = handoffResumeElapsedMs ?: return
-        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_AT, 0L)
-        if (!HandoffPolicy.isPendingFresh(pendingAt, System.currentTimeMillis())) {
+        if (!isPendingHandoffFresh()) {
             clearPendingPlaybackStart()
             handoffResumeElapsedMs = null
             return

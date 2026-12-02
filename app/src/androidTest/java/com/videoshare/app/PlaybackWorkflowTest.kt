@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Base64
 import android.view.View
 import androidx.lifecycle.Lifecycle
@@ -51,7 +52,9 @@ class PlaybackWorkflowTest {
         val pendingEdit = preferences.edit()
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-            .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
+            .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+            .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
         pendingEdit.commit()
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -282,7 +285,18 @@ class PlaybackWorkflowTest {
                 setField(activity, "startCommandIssued", true)
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                    .putLong(PlaybackStateStore.KEY_PENDING_START_AT, System.currentTimeMillis())
+                    .putLong(
+                        PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS,
+                        SystemClock.elapsedRealtime()
+                    )
+                    .putInt(
+                        PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT,
+                        Settings.Global.getInt(
+                            targetContext.contentResolver,
+                            Settings.Global.BOOT_COUNT,
+                            -1
+                        )
+                    )
                     .apply()
                 (field(activity, "playbackStartWatchdog") as Runnable).run()
             }

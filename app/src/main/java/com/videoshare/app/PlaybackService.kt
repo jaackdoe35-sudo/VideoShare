@@ -105,8 +105,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         // The service is exported for Android's trusted media controls. Do not
         // expose the local player's controls or selected media to arbitrary apps.
-        // Media3 uses this package name for its fallback controller, so require
-        // the documented media-button connection hint as well.
+        // Media3 uses this package for fallback controllers. Permit only its
+        // documented media-button and START_STICKY crash-recovery types.
         val controllerInfoType = controllerInfo.connectionHints.getString(
             MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
         )
@@ -146,7 +146,9 @@ class PlaybackService : MediaSessionService() {
                 .remove(PlaybackStateStore.KEY_POSITION_MS)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-                .remove(PlaybackStateStore.KEY_PENDING_START_AT)
+                .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
+                .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
+                .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
                 .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED")
                 .apply()
             resumeAfterServiceRecovery = false
@@ -234,15 +236,21 @@ class PlaybackService : MediaSessionService() {
 internal object SessionAccessPolicy {
     private const val FALLBACK_PACKAGE_NAME = "androidx.media3.session.MediaSessionService"
     private const val MEDIA_BUTTON_FALLBACK_TYPE = "android.intent.action.MEDIA_BUTTON"
+    private const val CRASH_RECOVERY_FALLBACK_TYPE = "androidx.media3.session.sticky.crash"
 
     fun isMediaButtonFallback(packageName: String, controllerInfoType: String?): Boolean =
         packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == MEDIA_BUTTON_FALLBACK_TYPE
+
+    fun isCrashRecoveryFallback(packageName: String, controllerInfoType: String?): Boolean =
+        packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == CRASH_RECOVERY_FALLBACK_TYPE
 
     fun isAllowed(
         isTrusted: Boolean,
         packageName: String,
         controllerInfoType: String?
-    ): Boolean = isTrusted || isMediaButtonFallback(packageName, controllerInfoType)
+    ): Boolean = isTrusted ||
+        isMediaButtonFallback(packageName, controllerInfoType) ||
+        isCrashRecoveryFallback(packageName, controllerInfoType)
 }
 
 /** Shared preference keys used by the Activity and playback service. */
@@ -252,7 +260,9 @@ internal object PlaybackStateStore {
     const val KEY_POSITION_MS = "playback_position_ms"
     const val KEY_WAS_PLAYING = "playback_was_active"
     const val KEY_PENDING_START = "pending_delayed_start"
-    const val KEY_PENDING_START_AT = "pending_delayed_start_at"
+    const val KEY_PENDING_START_ELAPSED_MS = "pending_delayed_start_elapsed_ms"
+    const val KEY_PENDING_START_BOOT_COUNT = "pending_delayed_start_boot_count"
+    const val KEY_PENDING_START_AT_LEGACY = "pending_delayed_start_at"
     const val KEY_PLAYBACK_ERROR = "playback_error"
     const val KEY_CONNECTION_ERROR = "connection_error"
 
