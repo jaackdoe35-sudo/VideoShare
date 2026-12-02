@@ -111,7 +111,7 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            DIAG_DIR="$GITHUB_WORKSPACE/test-diagnostics"
+            DIAG_DIR="$PWD/test-diagnostics"
             mkdir -p "$DIAG_DIR"
 
             capture_diagnostics_on_failure() {
@@ -215,8 +215,25 @@ jobs:
           AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
           test -s "$APK"
           "$APKSIGNER" verify --verbose "$APK"
-          "$AAPT2" dump badging "$APK" | grep -E 'package:|launchable-activity:'
-          "$AAPT2" dump permissions "$APK"
+          BADGING="$("$AAPT2" dump badging "$APK")"
+          printf '%s\\n' "$BADGING" | grep -E 'package:|launchable-activity:'
+          printf '%s\\n' "$BADGING" | grep -q "package: name='com.videoshare.app'"
+
+          PERMISSION_DUMP="$("$AAPT2" dump permissions "$APK")"
+          printf '%s\\n' "$PERMISSION_DUMP"
+          ACTUAL_PERMISSIONS="$(printf '%s\\n' "$PERMISSION_DUMP" | sed -n "s/.*name='\\([^']*\\)'.*/\\1/p" | sort -u)"
+          EXPECTED_PERMISSIONS="$(printf '%s\\n' \\
+            'android.permission.FOREGROUND_SERVICE' \\
+            'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' | sort)"
+          if [ "$ACTUAL_PERMISSIONS" != "$EXPECTED_PERMISSIONS" ]; then
+            echo "FAIL: APK declares unexpected Android permissions."
+            echo "Expected:"
+            printf '%s\\n' "$EXPECTED_PERMISSIONS"
+            echo "Actual:"
+            printf '%s\\n' "$ACTUAL_PERMISSIONS"
+            exit 1
+          fi
+
           sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
 
       - name: Upload Android instrumentation reports and diagnostics
