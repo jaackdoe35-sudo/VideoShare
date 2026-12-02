@@ -57,7 +57,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
 
     @Override
     public Cursor queryRoots(String[] projection) {
-        String[] columns = DocumentProjection.normalize(projection, DEFAULT_ROOT_PROJECTION);
+        String[] columns = normalizeProjection(projection, DEFAULT_ROOT_PROJECTION);
         MatrixCursor cursor = new MatrixCursor(columns);
         MatrixCursor.RowBuilder row = cursor.newRow();
         addProjectedValue(row, columns, DocumentsContract.Root.COLUMN_ROOT_ID, ROOT_ID);
@@ -80,7 +80,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
             throw new FileNotFoundException("Unknown test document: " + documentId);
         }
 
-        String[] columns = DocumentProjection.normalize(projection, DEFAULT_DOCUMENT_PROJECTION);
+        String[] columns = normalizeProjection(projection, DEFAULT_DOCUMENT_PROJECTION);
         MatrixCursor cursor = new MatrixCursor(columns);
         MatrixCursor.RowBuilder row = cursor.newRow();
         if (ROOT_ID.equals(documentId)) {
@@ -100,7 +100,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
             throw new FileNotFoundException("Unknown test folder: " + parentDocumentId);
         }
 
-        String[] columns = DocumentProjection.normalize(projection, DEFAULT_DOCUMENT_PROJECTION);
+        String[] columns = normalizeProjection(projection, DEFAULT_DOCUMENT_PROJECTION);
         MatrixCursor cursor = new MatrixCursor(columns);
         addFixtureRow(cursor.newRow(), columns);
         return cursor;
@@ -155,7 +155,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
             String[] columns,
             String column,
             Object value) {
-        if (DocumentProjection.includes(columns, column)) {
+        if (includesColumn(columns, column)) {
             row.add(column, value);
         }
     }
@@ -183,7 +183,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
                 row, columns, DocumentsContract.Document.COLUMN_DISPLAY_NAME, FIXTURE_NAME);
         addProjectedValue(
                 row, columns, DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4");
-        if (DocumentProjection.includes(columns, DocumentsContract.Document.COLUMN_SIZE)) {
+        if (includesColumn(columns, DocumentsContract.Document.COLUMN_SIZE)) {
             addProjectedValue(
                     row,
                     columns,
@@ -191,6 +191,18 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
                     (long) fixtureBytes().length);
         }
         addProjectedValue(row, columns, DocumentsContract.Document.COLUMN_FLAGS, 0);
+    }
+
+    static String[] normalizeProjection(String[] requested, String[] defaults) {
+        return requested == null ? defaults : requested;
+    }
+
+    static boolean includesColumn(String[] projection, String column) {
+        if (projection == null || column == null) return false;
+        for (String requestedColumn : projection) {
+            if (column.equals(requestedColumn)) return true;
+        }
+        return false;
     }
 
     private byte[] fixtureBytes() throws FileNotFoundException {
