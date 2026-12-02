@@ -420,7 +420,15 @@ class PlaybackWorkflowTest {
                 "Test document was not listed by the provider",
                 device.wait(Until.hasObject(By.text(TestDocumentsProvider.FIXTURE_NAME)), 8_000L)
             )
+            // Selecting the row enters DocumentsUI selection mode; the
+            // picker returns a URI only after its explicit Open action.
             device.findObject(By.text(TestDocumentsProvider.FIXTURE_NAME)).click()
+            val openAction = device.wait(Until.findObject(By.text("Open")), 5_000L)
+            assertTrue(
+                "Document picker did not expose the Open action after selecting the fixture",
+                openAction != null
+            )
+            requireNotNull(openAction).click()
 
             await("picker returns a selected document URI", timeoutMs = 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
