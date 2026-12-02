@@ -57,7 +57,16 @@ class PlaybackProcessDeathRecoveryTest {
                 5_000L
             )
             assertTrue("Test provider was not listed in the document picker roots", testProviderRoot != null)
-            requireNotNull(testProviderRoot).click()
+            // DocumentsUI exposes the title as a non-clickable TextView inside
+            // a clickable ListView row. UiObject2.click() performs an
+            // accessibility ACTION_CLICK on that TextView and does not invoke
+            // the row listener, so inject a real tap at the title's visible
+            // center instead.
+            val rootTitleBounds = requireNotNull(testProviderRoot).visibleBounds
+            assertTrue(
+                "Could not tap the test provider root row",
+                device.click(rootTitleBounds.centerX(), rootTitleBounds.centerY())
+            )
             assertTrue(
                 "Test document was not listed by the provider",
                 device.wait(Until.hasObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)), 8_000L)
