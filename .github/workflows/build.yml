@@ -111,6 +111,28 @@ jobs:
           disable-animations: true
           script: bash scripts/ci/run-android-emulator-tests.sh
 
+      - name: Verify instrumentation runtime dependencies and APK contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_APK="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+          test -s "$TEST_APK"
+          gradle --no-daemon :app:dependencies --configuration debugAndroidTestRuntimeClasspath \
+            | tee test-diagnostics/androidTest-runtime-dependencies.txt
+          grep -q "org.jetbrains.kotlin:kotlin-stdlib" test-diagnostics/androidTest-runtime-dependencies.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$TEST_APK" AndroidManifest.xml \
+            | tee test-diagnostics/androidTest-apk-manifest.txt
+          grep -q "TestDocumentsProviderRuntime" test-diagnostics/androidTest-apk-manifest.txt
+          mkdir -p test-diagnostics/test-apk-dex
+          unzip -l "$TEST_APK" | tee test-diagnostics/androidTest-apk-contents.txt
+          unzip -p "$TEST_APK" classes.dex > test-diagnostics/test-apk-dex/classes.dex
+          "$ANDROID_HOME/build-tools/36.0.0/dexdump" -f test-diagnostics/test-apk-dex/classes.dex \
+            > test-diagnostics/androidTest-apk-classes.txt
+          grep -q "Lcom/videoshare/app/TestDocumentsProviderRuntime;" \
+            test-diagnostics/androidTest-apk-classes.txt
+          grep -q "Lkotlin/jvm/internal/Intrinsics;" \
+            test-diagnostics/androidTest-apk-classes.txt
+
       # The emulator action can fail before its custom test script starts.
       # Always collect runner/emulator host diagnostics outside that action.
       - name: Collect emulator diagnostics
@@ -202,6 +224,7 @@ jobs:
             test-diagnostics/
             app/build/reports/androidTests/connected/debug/
             app/build/outputs/androidTest-results/connected/
+            app/build/outputs/apk/androidTest/debug/
           if-no-files-found: error
           retention-days: 14
 
