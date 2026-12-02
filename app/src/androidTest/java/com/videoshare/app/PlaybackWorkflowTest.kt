@@ -79,6 +79,38 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun expiredPersistedUriShowsAccessErrorAfterControllerReconnects() {
+        val expiredUri = Uri.parse("content://com.example.expired/video.mp4")
+        assertTrue(
+            "Could not seed expired selection",
+            preferences.edit()
+                .putString(PlaybackStateStore.KEY_VIDEO_URI, expiredUri.toString())
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED")
+                .commit()
+        )
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            await("expired-access dialog is displayed after saved-selection restoration") {
+                scenarioFieldOrNull<AlertDialog>(scenario, "playbackErrorDialog")?.isShowing == true
+            }
+            scenario.onActivity { activity ->
+                val dialog = field(activity, "playbackErrorDialog") as AlertDialog
+                assertTrue(dialog.isShowing)
+                assertEquals(
+                    "VIDEO_ACCESS_EXPIRED",
+                    preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
+                )
+                assertEquals(
+                    "An expired URI must not remain selected",
+                    null,
+                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+                )
+            }
+        }
+    }
+
+    @Test
     fun selectedLocalUriIsPreparedPausedAndCovered() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
