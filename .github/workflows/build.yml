@@ -112,6 +112,7 @@ jobs:
           script: bash scripts/ci/run-android-emulator-tests.sh
 
       - name: Verify instrumentation runtime dependencies and APK contents
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -125,9 +126,12 @@ jobs:
           grep -q "TestDocumentsProviderRuntime" test-diagnostics/androidTest-apk-manifest.txt
           mkdir -p test-diagnostics/test-apk-dex
           unzip -l "$TEST_APK" | tee test-diagnostics/androidTest-apk-contents.txt
-          unzip -p "$TEST_APK" classes.dex > test-diagnostics/test-apk-dex/classes.dex
-          "$ANDROID_HOME/build-tools/36.0.0/dexdump" -f test-diagnostics/test-apk-dex/classes.dex \
-            > test-diagnostics/androidTest-apk-classes.txt
+          while IFS= read -r dex_path; do
+            unzip -p "$TEST_APK" "$dex_path" > "test-diagnostics/test-apk-dex/${dex_path##*/}"
+            "$ANDROID_HOME/build-tools/36.0.0/dexdump" -f \
+              "test-diagnostics/test-apk-dex/${dex_path##*/}" \
+              >> test-diagnostics/androidTest-apk-classes.txt
+          done < <(unzip -Z1 "$TEST_APK" | grep -E '^classes[0-9]*\.dex$')
           grep -q "Lcom/videoshare/app/TestDocumentsProviderRuntime;" \
             test-diagnostics/androidTest-apk-classes.txt
           grep -q "Lkotlin/jvm/internal/Intrinsics;" \
