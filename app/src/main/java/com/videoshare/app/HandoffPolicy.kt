@@ -47,4 +47,8 @@ internal object HandoffPolicy {
         if (attempt <= 0 || attempt > CONTROLLER_RETRY_DELAYS_MS.size) return null
         return CONTROLLER_RETRY_DELAYS_MS[attempt - 1]
     }
+
+    /** A stale service item must never overwrite the Activity's newer selection. */
+    fun shouldPersistPlayerState(selectedUri: String?, currentItemUri: String?): Boolean =
+        !selectedUri.isNullOrBlank() && selectedUri == currentItemUri
 }
