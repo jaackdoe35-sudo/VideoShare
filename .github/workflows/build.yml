@@ -1,4 +1,4 @@
-name: VideoShare Source Audit (APK Packaging Disabled)
+name: VideoShare CI (Instrumentation and APK Verification)
 
 on:
   push:
@@ -15,9 +15,9 @@ permissions:
 
 jobs:
   source-audit:
-    name: Static checks, unit tests and lint (no APK)
+    name: Static checks, unit tests, instrumentation and APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -46,15 +46,18 @@ jobs:
           test -n "$SDKMANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          if [ ! -d "$SDK_ROOT/platforms/android-36" ]; then
+          if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
             set +o pipefail
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" || true
             set -o pipefail
           fi
           test -d "$SDK_ROOT/platforms/android-36"
+          test -d "$SDK_ROOT/build-tools/36.0.0"
 
-      - name: Confirm Android SDK 36
-        run: test -d "$ANDROID_HOME/platforms/android-36"
+      - name: Confirm Android SDK 36 and Build Tools
+        run: |
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -64,16 +67,47 @@ jobs:
       - name: Run unit tests and Android lint
         run: gradle --no-daemon testDebugUnitTest lintDebug
 
-      # Emulator instrumentation is required to verify the MediaSession,
-      # Activity lifecycle, document-provider URI grants and recovery paths.
-      # This creates temporary test APKs only; no distributable artifact is uploaded.
+      - name: Enable KVM or configure software-emulation fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available to the runner."
+          else
+            echo "::warning::KVM is not accessible; enabling Android Emulator TCG software fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+          {
+            echo "Runner identity:"
+            id
+            echo
+            echo "KVM device:"
+            ls -l /dev/kvm 2>&1 || true
+            echo
+            echo "KVM access:"
+            test -r /dev/kvm && echo readable || echo not-readable
+            test -w /dev/kvm && echo writable || echo not-writable
+          } | tee "$RUNNER_TEMP/videoshare-kvm-setup.txt"
+
+      # This reproduces the emulator configuration from the last successful
+      # run on the same Ubuntu 26.04 runner image: Pixel 2, 900-second timeout,
+      # SwiftShader, and conditional TCG fallback.
       - name: Run Android instrumentation tests on API 35 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             set -euo pipefail
@@ -119,10 +153,73 @@ jobs:
             # two-phase process-death scenario as one in-process test.
             gradle --no-daemon connectedDebugAndroidTest \
               "-Pandroid.testInstrumentationRunnerArguments.notClass=$PROCESS_TEST_CLASS"
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
 
-      - name: Upload Android instrumentation reports and failure diagnostics
+      # The emulator action can fail before its custom test script starts.
+      # Always collect runner/emulator host diagnostics outside that action.
+      - name: Collect emulator diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          DIAG_DIR="$GITHUB_WORKSPACE/test-diagnostics"
+          mkdir -p "$DIAG_DIR"
+          {
+            echo "VideoShare CI emulator diagnostics"
+            echo "UTC: $(date -u --iso-8601=seconds)"
+            echo
+            echo "Runner:"
+            uname -a
+            id
+            echo
+            echo "Memory:"
+            free -h
+            echo
+            echo "Disk:"
+            df -h
+            echo
+            echo "KVM:"
+            ls -l /dev/kvm 2>&1 || true
+            test -r /dev/kvm && echo readable || echo not-readable
+            test -w /dev/kvm && echo writable || echo not-writable
+            echo
+            echo "Emulator version:"
+            "$ANDROID_HOME/emulator/emulator" -version 2>&1 || true
+            echo
+            echo "ADB devices:"
+            "$ANDROID_HOME/platform-tools/adb" devices -l 2>&1 || true
+          } > "$DIAG_DIR/emulator-host-diagnostics.txt" 2>&1
+
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
+            "$ADB" -s emulator-5554 logcat -b all -d -v threadtime > "$DIAG_DIR/post-step-logcat.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys activity instrumentation > "$DIAG_DIR/post-step-instrumentation.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys activity processes > "$DIAG_DIR/post-step-processes.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys dropbox --print > "$DIAG_DIR/post-step-dropbox.txt" 2>&1 || true
+          else
+            echo "Emulator was not connected when post-step diagnostics ran." > "$DIAG_DIR/emulator-not-connected.txt"
+          fi
+
+          if [ -f "$RUNNER_TEMP/videoshare-kvm-setup.txt" ]; then
+            cp "$RUNNER_TEMP/videoshare-kvm-setup.txt" "$DIAG_DIR/kvm-setup.txt"
+          fi
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Verify APK package, manifest and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -s "$APK"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$AAPT2" dump badging "$APK" | grep -E 'package:|launchable-activity:'
+          "$AAPT2" dump permissions "$APK"
+          sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
+
+      - name: Upload Android instrumentation reports and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -131,5 +228,16 @@ jobs:
             test-diagnostics/
             app/build/reports/androidTests/connected/debug/
             app/build/outputs/androidTest-results/connected/
-          if-no-files-found: warn
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload verified debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoShare-verified-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
           retention-days: 14
