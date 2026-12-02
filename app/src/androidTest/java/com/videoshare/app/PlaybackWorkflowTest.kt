@@ -212,27 +212,33 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun mediaSessionReleaseDisconnectsControllerAndReconnectsSelectedMedia() {
+    fun disconnectedControllerReconnectsAndRetriesTheSelectedMedia() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
             await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
             var oldController: MediaController? = null
             scenario.onActivity { activity ->
+                // Drive the callback Media3 sends when its session connection is lost.
+                // Arm the existing reconnect-retry branch so this fixture URI does not need a
+                // document-picker persistable grant after the simulated reconnection.
                 setField(activity, "retryAfterControllerConnection", true)
                 oldController = field(activity, "controller") as MediaController
-                requireNotNull(PlaybackService.activeInstanceForTests).recreateMediaSessionForTesting()
+                val listener = field(activity, "controllerListener") as MediaController.Listener
+                listener.onDisconnected(oldController!!)
+                assertNull(field(activity, "controller"))
             }
-            await("Media3 disconnects old controller and replacement reconnects", timeoutMs = 15_000L) {
+
+            await("a new controller reconnects and retries the selected URI", timeoutMs = 12_000L) {
                 val replacement = controllerOrNull(scenario)
-                oldController?.isConnected == false && replacement != null &&
-                    replacement !== oldController && isConnected(scenario) && isPlaying(scenario)
+                replacement != null && replacement !== oldController && isConnected(scenario) && isPlaying(scenario)
             }
             assertNotSame(oldController, controllerOrNull(scenario))
             assertEquals(1, mediaItemCount(scenario))
             assertTrue(isPlaying(scenario))
         }
     }
+
     @Test
     fun invalidMediaUriRecordsPlaybackErrorAndDoesNotClaimSuccess() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

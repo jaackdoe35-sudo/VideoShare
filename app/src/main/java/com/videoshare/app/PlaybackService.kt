@@ -39,7 +39,6 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        activeInstanceForTests = this
 
         player = ExoPlayer.Builder(this).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
@@ -225,22 +224,11 @@ class PlaybackService : MediaSessionService() {
         persistPlaybackState()
         mediaSession.release()
         player.release()
-        if (activeInstanceForTests === this) activeInstanceForTests = null
         super.onDestroy()
-    }
-
-    /** Test-only real MediaSession teardown/recreation; no exported entry point. */
-    internal fun recreateMediaSessionForTesting() {
-        check(Looper.myLooper() == Looper.getMainLooper())
-        mediaSession.release()
-        mediaSession = MediaSession.Builder(this, player).build()
     }
 
     companion object {
         private const val SAVE_INTERVAL_MS = 1_000L
-        @Volatile
-        internal var activeInstanceForTests: PlaybackService? = null
-            private set
     }
 }
 

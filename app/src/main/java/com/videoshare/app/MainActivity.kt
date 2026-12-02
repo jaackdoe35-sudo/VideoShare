@@ -199,6 +199,9 @@ class MainActivity : Activity() {
                 .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, error.errorCodeName)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .apply()
+            // Never leave a frozen/last decoded frame exposed after a decoder error.
+            if (::blackCover.isInitialized) blackCover.visibility = View.VISIBLE
+            detachPlayerSurface()
             if (activityResumed) showPlaybackErrorDialog(error.errorCodeName)
         }
 
@@ -566,7 +569,7 @@ class MainActivity : Activity() {
 
     private fun showPlaybackErrorDialog(detail: String) {
         if (!activityResumed || isFinishing || playbackErrorDialog?.isShowing == true) return
-        blackCover.visibility = View.GONE
+        blackCover.visibility = View.VISIBLE
         playbackErrorDialog = AlertDialog.Builder(this)
             .setTitle("Unable to play this video")
             .setMessage("VideoShare could not read or decode the selected file. Retry or choose another video. Error: " + detail)
