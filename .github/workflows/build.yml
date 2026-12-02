@@ -1,4 +1,4 @@
-name: VideoShare APK Build
+name: VideoShare Source Audit (APK Packaging Disabled)
 
 on:
   push:
@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Static checks and Android APK
+  source-audit:
+    name: Static checks, unit tests and lint (no APK)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,72 +46,23 @@ jobs:
           test -n "$SDKMANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+          if [ ! -d "$SDK_ROOT/platforms/android-36" ]; then
             set +o pipefail
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" || true
             set -o pipefail
           fi
           test -d "$SDK_ROOT/platforms/android-36"
-          test -d "$SDK_ROOT/build-tools/36.0.0"
 
       - name: Confirm Android SDK 36
-        run: |
-          test -d "$ANDROID_HOME/platforms/android-36"
-          test -d "$ANDROID_HOME/build-tools/36.0.0"
+        run: test -d "$ANDROID_HOME/platforms/android-36"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
+      # Intentionally limited to JVM tests and static analysis.
+      # connectedDebugAndroidTest, assembleDebug, APK signature checks and
+      # artifact upload remain disabled until the source audit is accepted.
       - name: Run unit tests and Android lint
         run: gradle --no-daemon testDebugUnitTest lintDebug
-
-      - name: Enable KVM or configure software-emulation fallback
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -e /dev/kvm ]]; then
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-            sudo udevadm control --reload-rules
-            sudo udevadm trigger --name-match=kvm
-          fi
-
-          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-            echo "KVM is available to the runner."
-          else
-            echo "::warning::KVM is not accessible; enabling Android Emulator TCG software fallback."
-            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
-          fi
-
-      - name: Run Android emulator smoke test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 900
-          script: gradle --no-daemon connectedDebugAndroidTest
-
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-
-      - name: Verify APK exists and signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -E 'package:|launchable-activity:'
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$APK"
-          sha256sum "$APK"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: VideoShare-resilient-player-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
