@@ -68,7 +68,11 @@ class TestDocumentsProvider : DocumentsProvider() {
      */
     private fun ensureFixture(): File {
         val providerContext = requireNotNull(context)
-        val fixture = File(providerContext.cacheDir, FIXTURE_NAME)
+        val cacheDir = providerContext.cacheDir
+        check(cacheDir.isDirectory || cacheDir.mkdirs()) {
+            "Test provider cache directory cannot be created: $cacheDir"
+        }
+        val fixture = File(cacheDir, FIXTURE_NAME)
         if (!fixture.isFile || fixture.length() == 0L) {
             val encoded = providerContext.assets.open(FIXTURE_ASSET)
                 .bufferedReader(Charsets.US_ASCII)
