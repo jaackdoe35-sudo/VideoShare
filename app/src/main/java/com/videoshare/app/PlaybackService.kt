@@ -178,6 +178,14 @@ class PlaybackService : MediaSessionService() {
             return
         }
 
+        // The Activity persists a new selection before its MediaController
+        // command reaches this service. During that IPC window the service can
+        // still hold the previous item; never let its checkpoint overwrite the
+        // newly selected URI, position, or play state.
+        val currentUri = currentItem.localConfiguration?.uri?.toString()
+        val selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+        if (!HandoffPolicy.shouldPersistPlayerState(selectedUri, currentUri)) return
+
         // A restored player can temporarily report position zero while its
         // asynchronous prepare/seek is still buffering. Preserve the previous
         // durable checkpoint rather than overwriting it with that transient 0.
@@ -195,9 +203,6 @@ class PlaybackService : MediaSessionService() {
                 player.isPlaying && player.playbackState != Player.STATE_ENDED
             )
 
-        currentItem.localConfiguration?.uri?.toString()?.let {
-            edit.putString(PlaybackStateStore.KEY_VIDEO_URI, it)
-        }
         edit.apply()
     }
 
