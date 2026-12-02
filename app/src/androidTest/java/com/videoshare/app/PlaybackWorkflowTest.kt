@@ -261,42 +261,131 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun abruptAppProcessDeathRestoresSelectedMediaOnRelaunch() {
+    fun abruptAppProcessDeathRestoresPlayingDocumentAndCheckpointedPosition() {
+        val fixture = File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
+        val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
+            .bufferedReader(Charsets.US_ASCII).use { it.readText() }
+        fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
+
         var selectedUri: Uri? = null
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
-            selectedUri = prepareSelectedVideo(scenario)
-            await("selected media is prepared before process death") {
-                playbackState(scenario) == Player.STATE_READY
+            scenario.onActivity { activity ->
+                val chooseVideo = MainActivity::class.java
+                    .getDeclaredMethod("chooseVideo").apply { isAccessible = true }
+                chooseVideo.invoke(activity)
             }
-            assertEquals(
-                selectedUri.toString(),
-                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+
+            val device = UiDevice.getInstance(instrumentation)
+            assertTrue(
+                "Android document picker did not display the test provider",
+                device.wait(Until.hasObject(By.textContains("VideoShare Test Provider")), 10_000L)
             )
-            assertFalse(isPlaying(scenario))
+            device.findObject(By.textContains("VideoShare Test Provider")).click()
+            assertTrue(
+                "Test document was not listed by the provider",
+                device.wait(Until.hasObject(By.text(TestDocumentsProvider.FIXTURE_NAME)), 8_000L)
+            )
+            device.findObject(By.text(TestDocumentsProvider.FIXTURE_NAME)).click()
+
+            await("picker selection is saved", timeoutMs = 10_000L) {
+                !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
+            }
+            selectedUri = Uri.parse(
+                requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
+            )
+            assertEquals(TestDocumentsProvider.AUTHORITY, selectedUri!!.authority)
+            assertTrue(
+                "Selected URI must retain a persisted read grant across process death",
+                targetContext.contentResolver.persistedUriPermissions.any {
+                    it.uri == selectedUri && it.isReadPermission
+                }
+            )
+            await("provider-backed item is prepared", timeoutMs = 12_000L) {
+                playbackState(scenario) == Player.STATE_READY && mediaItemCount(scenario) == 1
+            }
+
+            scenario.onActivity {
+                (field(it, "controller") as MediaController).play()
+            }
+            await("provider-backed playback is genuinely active", timeoutMs = 8_000L) {
+                isPlaying(scenario) && currentPosition(scenario) >= 1_500L
+            }
+            await("service persists an active playback checkpoint", timeoutMs = 5_000L) {
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
+                    preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 1_000L
+            }
         }
 
-        // The instrumentation runner is hosted separately from the target app.
-        // force-stop kills the target process without calling Activity.onDestroy
-        // or MediaSessionService.onDestroy, exercising persisted-state recovery.
-        instrumentation.uiAutomation.executeShellCommand(
-            "am force-stop ${targetContext.packageName}"
+        val savedUri = requireNotNull(selectedUri)
+        val savedPositionMs = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+        val durationMs = run {
+            var duration = 0L
+            // The controller has been released with ActivityScenario, but the
+            // MediaSessionService remains alive until the explicit process kill.
+            val session = PlaybackService.activeInstanceForTesting
+            if (session != null) {
+                val player = field(session, "player") as androidx.media3.exoplayer.ExoPlayer
+                duration = player.duration
+            }
+            duration
+        }
+        assertTrue("A positive playback checkpoint must be persisted", savedPositionMs >= 1_000L)
+        assertTrue("The service must have persisted a finite media duration", durationMs > 0L)
+        assertTrue(
+            "The durable state must record that playback was active",
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+        )
+        assertTrue("Persisted selection must match the document URI", preferences.getString(
+            PlaybackStateStore.KEY_VIDEO_URI, null
+        ) == savedUri.toString())
+        // Flush apply()-based state writes before the target process is killed.
+        assertTrue("Could not flush playback checkpoint to disk", preferences.edit().commit())
+        val checkpointTimeMs = SystemClock.elapsedRealtime()
+
+        // This force-stop is deliberately different from ActivityScenario.close()
+        // or stopService(): it kills the target package without lifecycle callbacks.
+        val processCheck = instrumentation.uiAutomation.executeShellCommand(
+            "am force-stop ${targetContext.packageName}; sleep 1; pidof ${targetContext.packageName}"
         ).use { descriptor ->
-            descriptor.fileDescriptor?.let { stream ->
-                android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use {
-                    it.readBytes()
-                }
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use {
+                it.bufferedReader().readText().trim()
             }
         }
+        assertTrue("Target app process was still alive after force-stop: $processCheck", processCheck.isEmpty())
 
         ActivityScenario.launch(MainActivity::class.java).use { relaunched ->
             awaitController(relaunched)
-            await("saved URI is restored after abrupt process death", timeoutMs = 15_000L) {
+            await("service restores the provider-backed URI and prepares it after process death", timeoutMs = 15_000L) {
                 mediaItemCount(relaunched) == 1 &&
                     playbackState(relaunched) == Player.STATE_READY &&
-                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null) == selectedUri.toString()
+                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null) == savedUri.toString()
             }
-            assertFalse("A previously paused video must not auto-play after process death", isPlaying(relaunched))
+            await("service automatically resumes previously active playback", timeoutMs = 10_000L) {
+                isPlaying(relaunched)
+            }
+            assertEquals(
+                "Persisted document URI must survive target-process death",
+                savedUri.toString(),
+                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            )
+            assertTrue(
+                "Restored playback must have a nonzero position",
+                currentPosition(relaunched) > 0L
+            )
+            val restoredDurationMs = withController(relaunched) { it?.duration ?: 0L }
+            assertTrue("Restored player must report a finite duration", restoredDurationMs > 0L)
+            val elapsedMs = SystemClock.elapsedRealtime() - checkpointTimeMs
+            val expectedPositionMs = (savedPositionMs + elapsedMs) % restoredDurationMs
+            val actualPositionMs = currentPosition(relaunched)
+            val rawDifference = kotlin.math.abs(actualPositionMs - expectedPositionMs)
+            val circularDifference = minOf(rawDifference, restoredDurationMs - rawDifference)
+            assertTrue(
+                "Playback position was not restored near the saved checkpoint: saved=$savedPositionMs, " +
+                    "elapsed=$elapsedMs, expected=$expectedPositionMs, actual=$actualPositionMs, " +
+                    "duration=$restoredDurationMs",
+                circularDifference <= 1_500L
+            )
             assertEquals(View.VISIBLE, coverVisibility(relaunched))
         }
     }
