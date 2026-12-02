@@ -30,9 +30,11 @@ class TestDocumentsProvider : DocumentsProvider() {
     }
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
-        require(documentId == DOCUMENT_ID) { "Unknown test document: $documentId" }
+        require(documentId == ROOT_ID || documentId == DOCUMENT_ID) {
+            "Unknown test document: $documentId"
+        }
         return MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION).apply {
-            newRow().addFixtureRow()
+            if (documentId == ROOT_ID) newRow().addRootRow() else newRow().addFixtureRow()
         }
     }
 
@@ -57,6 +59,13 @@ class TestDocumentsProvider : DocumentsProvider() {
         val fixture = File(requireNotNull(context).cacheDir, FIXTURE_NAME)
         check(fixture.isFile) { "Test fixture has not been created: $fixture" }
         return ParcelFileDescriptor.open(fixture, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    private fun MatrixCursor.RowBuilder.addRootRow() {
+        add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, ROOT_ID)
+        add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, "VideoShare Test Provider")
+        add(DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.MIME_TYPE_DIR)
+        add(DocumentsContract.Document.COLUMN_FLAGS, 0)
     }
 
     private fun MatrixCursor.RowBuilder.addFixtureRow() {
