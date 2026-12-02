@@ -34,7 +34,7 @@ class PlaybackProcessDeathRecoveryTest {
     private val preferences get() = PlaybackStateStore.preferences(targetContext)
 
     @Test
-    fun preparePlayingDocumentForExternalProcessDeath() {
+    fun verifyPlaybackRecoveryAfterExternalProcessDeath() {
         assertTrue("Could not reset process-recovery test state", preferences.edit().clear().commit())
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -105,24 +105,30 @@ class PlaybackProcessDeathRecoveryTest {
             "Playback checkpoint must remain a valid non-negative value after the Activity disconnected",
             preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 0L
         )
-    }
 
-    @Test
-    fun verifyPlaybackRecoveryAfterExternalProcessDeath() {
-        // Read the durable checkpoint before starting the app. CI has already
-        // force-stopped the package between these two instrumentation runs.
+        // Force-stop only the app-under-test. Instrumentation runs in the
+        // separate test APK process, so it remains alive and the test APK is
+        // not reinstalled between the two phases (which would discard grants
+        // to this test-only DocumentsProvider).
         val savedUriText = requireNotNull(
             preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-        ) { "Selected document URI was lost during process death" }
+        ) { "Selected document URI was lost before process death" }
         val savedUri = Uri.parse(savedUriText)
         val savedPositionMs = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
-        assertTrue("No positive playback checkpoint survived process death", savedPositionMs > 0L)
-        assertTrue(
-            "Persisted document read permission was lost during process death",
-            targetContext.contentResolver.persistedUriPermissions.any {
-                it.uri == savedUri && it.isReadPermission
-            }
+        assertTrue("No positive playback checkpoint was saved", savedPositionMs > 0L)
+        val stop = instrumentation.uiAutomation.executeShellCommand(
+            "am force-stop ${targetContext.packageName}"
         )
+        stop.close()
+        await("target application process stops", 5_000L) {
+            val check = instrumentation.uiAutomation.executeShellCommand(
+                "pidof ${targetContext.packageName}"
+            )
+            val output = check.use { descriptor ->
+                java.io.FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText() }
+            }
+            output.isBlank()
+        }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
@@ -134,29 +140,33 @@ class PlaybackProcessDeathRecoveryTest {
             await("service resumes previously active playback", 10_000L) {
                 isPlaying(scenario)
             }
-
             assertEquals(
                 "Persisted document URI must survive target-process death",
                 savedUriText,
                 preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             )
             assertTrue(
+                "Persisted document read permission was lost",
+                targetContext.contentResolver.persistedUriPermissions.any {
+                    it.uri == savedUri && it.isReadPermission
+                }
+            )
+            assertTrue(
                 "Restored playback must be active",
                 preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             )
-            val restoredDurationMs = withController(scenario) { it?.duration ?: 0L }
-            assertTrue("Restored player must report a finite media duration", restoredDurationMs > 0L)
+            val durationMs = withController(scenario) { it?.duration ?: 0L }
+            assertTrue("Restored player must report a finite media duration", durationMs > 0L)
             val actualPositionMs = currentPosition(scenario)
             assertTrue("Restored playback position must be nonzero", actualPositionMs > 0L)
-            val expectedPositionMs = savedPositionMs.coerceIn(0L, restoredDurationMs - 1L)
+            val expectedPositionMs = savedPositionMs.coerceIn(0L, durationMs - 1L)
             val rawDifference = kotlin.math.abs(actualPositionMs - expectedPositionMs)
-            val circularDifference = minOf(rawDifference, restoredDurationMs - rawDifference)
+            val circularDifference = minOf(rawDifference, durationMs - rawDifference)
             assertTrue(
-                "Restored position is too far from the last durable checkpoint: " +
-                    "saved=$savedPositionMs, actual=$actualPositionMs, duration=$restoredDurationMs",
+                "Restored position is too far from the durable checkpoint: " +
+                    "saved=$savedPositionMs, actual=$actualPositionMs, duration=$durationMs",
                 circularDifference <= POSITION_TOLERANCE_MS
             )
-
             scenario.onActivity { activity ->
                 controller(activity)?.let {
                     it.pause()
@@ -165,7 +175,6 @@ class PlaybackProcessDeathRecoveryTest {
             }
         }
 
-        // Remove the synthetic test selection after the recovery assertions.
         preferences.edit().clear().commit()
         try {
             targetContext.contentResolver.releasePersistableUriPermission(
