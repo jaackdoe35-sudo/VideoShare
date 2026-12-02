@@ -224,7 +224,7 @@ class MainActivity : Activity() {
                 detachPlayerSurface()
             }
         }
-
+        }
 
     private fun isCurrentSelection(activeController: MediaController): Boolean {
         if (controller !== activeController) return false
