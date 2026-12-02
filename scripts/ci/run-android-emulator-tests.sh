@@ -31,9 +31,21 @@ trap capture_diagnostics_on_failure EXIT
 
 PROCESS_TEST_CLASS="com.videoshare.app.PlaybackProcessDeathRecoveryTest"
 
-echo "=== Process recovery: prepare, force-stop, and verify in one instrumentation invocation ==="
+echo "=== Process recovery: phase 1, prepare persisted active playback ==="
 gradle --no-daemon connectedDebugAndroidTest \
-  "-Pandroid.testInstrumentationRunnerArguments.class=${PROCESS_TEST_CLASS}"
+  "-Pandroid.testInstrumentationRunnerArguments.class=${PROCESS_TEST_CLASS}#preparePlayingDocumentForExternalProcessDeath"
+
+echo "=== Process recovery: terminate app process from CI host ==="
+adb shell am force-stop com.videoshare.app
+remaining_pid="$(adb shell pidof com.videoshare.app 2>/dev/null | tr -d '\r' || true)"
+if [[ -n "$remaining_pid" ]]; then
+  echo "FAIL: VideoShare process survived host force-stop: $remaining_pid"
+  exit 1
+fi
+
+echo "=== Process recovery: phase 2, relaunch and verify persisted state ==="
+gradle --no-daemon connectedDebugAndroidTest \
+  "-Pandroid.testInstrumentationRunnerArguments.class=${PROCESS_TEST_CLASS}#verifyPlaybackRecoveryAfterExternalProcessDeath"
 
 echo "=== Remaining Android instrumentation suite ==="
 gradle --no-daemon connectedDebugAndroidTest \
