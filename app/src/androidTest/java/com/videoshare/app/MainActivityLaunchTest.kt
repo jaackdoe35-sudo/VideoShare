@@ -1,7 +1,10 @@
 package com.videoshare.app
 
 import androidx.test.core.app.ActivityScenario
+import android.view.WindowManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -15,10 +18,17 @@ import org.junit.runner.RunWith
 class MainActivityLaunchTest {
     @Test
     fun launcherActivityStartsAndClosesWithoutCrashing() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PlaybackStateStore.preferences(context).edit().clear().commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertFalse(activity.isFinishing)
                 assertNotNull(activity.window.decorView.rootView)
+                assertEquals(
+                    "The empty chooser must not keep the phone screen awake",
+                    0,
+                    activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                )
             }
         }
     }
