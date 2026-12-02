@@ -367,6 +367,29 @@ class PlaybackWorkflowTest {
             assertFalse("Selected video must remain paused behind the black cover", isPlaying(scenario))
             assertEquals(View.VISIBLE, coverVisibility(scenario))
         }
+
+        // Close the controller binding, persist a playing checkpoint, then kill
+        // the target app process. The instrumentation process remains alive.
+        preferences.edit()
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, 1_000L)
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
+            .commit()
+        instrumentation.uiAutomation.executeShellCommand(
+            "am force-stop ${targetContext.packageName}"
+        ).use { it.close() }
+
+        ActivityScenario.launch(MainActivity::class.java).use { recovered ->
+            awaitController(recovered)
+            await("service restores the selected provider URI after process restart", timeoutMs = 12_000L) {
+                mediaItemCount(recovered) == 1 &&
+                    playbackState(recovered) == Player.STATE_READY &&
+                    isPlaying(recovered)
+            }
+            assertEquals(
+                selected.toString(),
+                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            )
+        }
     }
 
     @Test
