@@ -37,6 +37,4 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    // The test APK hosts Kotlin DocumentsProvider callbacks in its own package/process.
-    androidTestImplementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
 }
