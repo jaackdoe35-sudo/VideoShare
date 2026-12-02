@@ -71,7 +71,7 @@ class PlaybackWorkflowTest {
         preferences.edit().clear().commit()
         File(targetContext.cacheDir, FIXTURE_NAME).delete()
         File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
-        File(targetContext.cacheDir, TestDocumentsProvider.FIXTURE_NAME).delete()
+        File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME).delete()
     }
 
     @Test
@@ -323,7 +323,7 @@ class PlaybackWorkflowTest {
     @Test
     fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
         var selected: Uri? = null
-        val fixture = File(targetContext.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
+        val fixture = File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
         val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
             .bufferedReader(Charsets.US_ASCII).use { it.readText() }
         fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
