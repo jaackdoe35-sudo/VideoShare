@@ -100,6 +100,9 @@ def main() -> int:
             "KEY_PENDING_START_BOOT_COUNT" in activity and
             "Settings.Global.BOOT_COUNT" in activity,
             "Pending handoff state is persisted with monotonic time and boot identity")
+    require("KEY_PENDING_START_AT_LEGACY" in activity and
+            "KEY_PENDING_START_ELAPSED_MS_LEGACY" not in activity,
+            "Legacy pending timestamp migration uses only the declared preference key")
     require("HandoffPolicy.remainingStartDelayMs" in activity and
             "isPendingHandoffFresh()" in activity and
             "fun isPendingFresh(" in policy,
