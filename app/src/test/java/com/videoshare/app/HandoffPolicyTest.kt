@@ -71,4 +71,12 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.shouldPersistPlayerState(selected, null))
         assertFalse(HandoffPolicy.shouldPersistPlayerState("", selected))
     }
+
+    @Test fun staleCallbacksCannotPersistAfterASelectionChanges() {
+        val previous = "content://videos/previous"
+        val selected = "content://videos/new-selection"
+
+        assertFalse(HandoffPolicy.shouldPersistPlayerState(selected, previous))
+        assertTrue(HandoffPolicy.shouldPersistPlayerState(selected, selected))
+    }
 }
