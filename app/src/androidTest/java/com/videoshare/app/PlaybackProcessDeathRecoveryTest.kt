@@ -3,6 +3,8 @@ package com.videoshare.app
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
+import android.view.View
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -11,18 +13,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Two-phase process-death test.
- *
- * CI runs preparePlayingDocumentForExternalProcessDeath(), force-stops the
- * target package from the host, then starts a fresh instrumentation invocation
- * for verifyPlaybackRecoveryAfterExternalProcessDeath(). Do not combine the
- * phases in one instrumentation process: Android runs its instrumentation
- * thread inside the app-under-test process.
+ * Two-phase process-death test. onPause intentionally persists a pending
+ * handoff and pauses preview playback before VideoShare leaves the foreground.
+ * CI force-stops the target package between the two instrumentation invocations.
  */
 @OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -32,7 +31,7 @@ class PlaybackProcessDeathRecoveryTest {
     private val preferences get() = PlaybackStateStore.preferences(targetContext)
 
     @Test
-    fun preparePlayingDocumentForExternalProcessDeath() {
+    fun preparePendingHandoffForExternalProcessDeath() {
         assertTrue("Could not reset process-recovery test state", preferences.edit().clear().commit())
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -42,170 +41,132 @@ class PlaybackProcessDeathRecoveryTest {
                     .apply { isAccessible = true }
                     .invoke(activity)
             }
-
-            val device = UiDevice.getInstance(instrumentation)
-            TestDocumentsPicker.selectVideoFixture(device)
-
+            TestDocumentsPicker.selectVideoFixture(UiDevice.getInstance(instrumentation))
             await("picker selection is saved", 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
             }
-            val selectedUri = Uri.parse(
-                requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
-            )
-            assertEquals(TestDocumentsProviderRuntime.AUTHORITY, selectedUri.authority)
-            assertTrue(
-                "Selected URI must have a persisted read grant",
-                targetContext.contentResolver.persistedUriPermissions.any {
-                    it.uri == selectedUri && it.isReadPermission
-                }
-            )
-            await("provider-backed media is prepared", 12_000L) {
-                mediaItemCount(scenario) == 1 && playbackState(scenario) == Player.STATE_READY
-            }
-
-            scenario.onActivity { activity ->
-                requireNotNull(controller(activity)).play()
-            }
-            await("provider-backed playback is genuinely active", 8_000L) {
-                isPlaying(scenario) && currentPosition(scenario) >= 1_000L
-            }
-            await("service persists an active playback checkpoint", 5_000L) {
-                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
-                    preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 1_000L
-            }
-            assertTrue("Could not flush the playback checkpoint", preferences.edit().commit())
-            assertEquals(
-                "The selected document URI must remain stored for the next process",
-                selectedUri.toString(),
+            val uri = Uri.parse(requireNotNull(
                 preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-            )
+            ))
+            assertEquals(TestDocumentsProviderRuntime.AUTHORITY, uri.authority)
+            assertPersistedReadGrant(uri)
+            await("provider-backed preview is visibly playing", 15_000L) {
+                isPlaying(scenario) &&
+                    scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
+            }
         }
 
-        // ActivityScenario closes its Activity and releases the controller.
-        // The service remains responsible for the active item/checkpoint.
-        // The CI host performs am force-stop after this invocation exits.
-        assertTrue(preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
-        // The player repeats the short synthetic fixture. After the Activity
-        // releases its controller, the service can persist a later position
-        // that has wrapped below one second. The active-playback checkpoint
-        // was already asserted above; here only require a valid nonzero value
-        // for the second process to restore.
-        assertTrue(
-            "Playback checkpoint must remain a valid non-negative value after the Activity disconnected",
-            preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L) >= 0L
-        )
+        await("Activity close persists a paused pending handoff", 8_000L) {
+            preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) &&
+                !preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
+        }
+        val uri = Uri.parse(requireNotNull(
+            preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+        ))
+        assertPersistedReadGrant(uri)
+        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS, 0L)
+        val pendingBoot = preferences.getInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, -1)
+        assertTrue("Pending handoff timestamp must be saved", pendingAt > 0L)
+        assertTrue("Pending handoff must belong to this boot", pendingBoot >= 0 && pendingBoot == currentBootCount())
+        assertTrue("Pending handoff must remain fresh", HandoffPolicy.isPendingFresh(
+            pendingAt, pendingBoot, SystemClock.elapsedRealtime(), currentBootCount()
+        ))
     }
 
     @Test
-    fun verifyPlaybackRecoveryAfterExternalProcessDeath() {
-        // Read the durable checkpoint before starting the app. CI has already
-        // force-stopped the package between these two instrumentation runs.
-        val savedUriText = requireNotNull(
-            preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-        ) { "Selected document URI was lost during process death" }
-        val savedUri = Uri.parse(savedUriText)
-        val savedPositionMs = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
-        assertTrue("No positive playback checkpoint survived process death", savedPositionMs > 0L)
-        assertTrue(
-            "Persisted document read permission was lost during process death",
-            targetContext.contentResolver.persistedUriPermissions.any {
-                it.uri == savedUri && it.isReadPermission
-            }
-        )
+    fun verifyPendingHandoffAfterExternalProcessDeath() {
+        val uriText = requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)) {
+            "Selected document URI was lost during process death"
+        }
+        val uri = Uri.parse(uriText)
+        assertTrue("Pending handoff flag was lost", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+        assertFalse("Backgrounded preview must not be restored as playing", preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+        assertPersistedReadGrant(uri)
+
+        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS, 0L)
+        val pendingBoot = preferences.getInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, -1)
+        assertTrue("Pending handoff did not survive force-stop", HandoffPolicy.isPendingFresh(
+            pendingAt, pendingBoot, SystemClock.elapsedRealtime(), currentBootCount()
+        ))
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val resumedAt = scenarioField<Long?>(scenario, "handoffResumeElapsedMs")
+                ?: throw AssertionError("Foreground handoff timer was not armed")
             awaitController(scenario)
-            await("service restores the provider-backed URI after process death", 15_000L) {
+            await("service restores selected video paused", 15_000L) {
                 mediaItemCount(scenario) == 1 &&
                     playbackState(scenario) == Player.STATE_READY &&
-                    currentMediaUri(scenario) == savedUriText
-            }
-            await("service resumes previously active playback", 10_000L) {
-                isPlaying(scenario)
+                    currentMediaUri(scenario) == uriText
             }
 
-            assertEquals(
-                "Persisted document URI must survive target-process death",
-                savedUriText,
-                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-            )
-            assertTrue(
-                "Restored playback must be active",
-                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-            )
-            val restoredDurationMs = withController(scenario) { it?.duration ?: 0L }
-            assertTrue("Restored player must report a finite media duration", restoredDurationMs > 0L)
-            val actualPositionMs = currentPosition(scenario)
-            assertTrue("Restored playback position must be nonzero", actualPositionMs > 0L)
-            val expectedPositionMs = savedPositionMs.coerceIn(0L, restoredDurationMs - 1L)
-            val rawDifference = kotlin.math.abs(actualPositionMs - expectedPositionMs)
-            val circularDifference = minOf(rawDifference, restoredDurationMs - rawDifference)
-            assertTrue(
-                "Restored position is too far from the last durable checkpoint: " +
-                    "saved=$savedPositionMs, actual=$actualPositionMs, duration=$restoredDurationMs",
-                circularDifference <= POSITION_TOLERANCE_MS
-            )
+            val earlyCheckAt = resumedAt + HandoffPolicy.START_DELAY_MS / 2L
+            val waitMs = (earlyCheckAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            if (waitMs > 0L) {
+                SystemClock.sleep(waitMs)
+                assertFalse("Playback started before the three-second delay", isPlaying(scenario))
+                assertTrue("Pending handoff cleared before playback", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            }
+
+            await("handoff starts from the beginning after the delay", 5_000L) {
+                isPlaying(scenario) && currentPosition(scenario) in 0L..1_200L &&
+                    !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+            }
+            assertTrue("Recovered video must render visibly",
+                scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE)
+            assertTrue("Confirmed playback must be persisted",
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
 
             scenario.onActivity { activity ->
-                controller(activity)?.let {
-                    it.pause()
-                    it.clearMediaItems()
-                }
+                controller(activity)?.let { it.pause(); it.clearMediaItems() }
             }
         }
 
-        // Remove the synthetic test selection after the recovery assertions.
         preferences.edit().clear().commit()
         try {
-            targetContext.contentResolver.releasePersistableUriPermission(
-                savedUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (_: Exception) {
-            // Cleanup must not hide the recovery result.
-        }
+            targetContext.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) { /* Cleanup must not hide the test result. */ }
+    }
+
+    private fun currentBootCount(): Int = try {
+        Settings.Global.getInt(targetContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    } catch (_: Exception) { -1 }
+
+    private fun assertPersistedReadGrant(uri: Uri) {
+        assertTrue("Selected URI must retain its persisted read grant",
+            targetContext.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission })
     }
 
     private fun controller(activity: MainActivity): MediaController? =
-        MainActivity::class.java.getDeclaredField("controller")
-            .apply { isAccessible = true }
-            .get(activity) as? MediaController
+        MainActivity::class.java.getDeclaredField("controller").apply { isAccessible = true }.get(activity) as? MediaController
 
-    private fun controller(scenario: ActivityScenario<MainActivity>): MediaController? {
-        var active: MediaController? = null
-        scenario.onActivity { active = controller(it) }
-        return active
+    private fun isPlaying(scenario: ActivityScenario<MainActivity>) = withController(scenario) { it?.isPlaying == true }
+    private fun playbackState(scenario: ActivityScenario<MainActivity>) = withController(scenario) { it?.playbackState ?: Player.STATE_IDLE }
+    private fun mediaItemCount(scenario: ActivityScenario<MainActivity>) = withController(scenario) { it?.mediaItemCount ?: 0 }
+    private fun currentPosition(scenario: ActivityScenario<MainActivity>) = withController(scenario) { it?.currentPosition ?: -1L }
+    private fun currentMediaUri(scenario: ActivityScenario<MainActivity>) = withController(scenario) { it?.currentMediaItem?.localConfiguration?.uri?.toString() }
+    private fun coverVisibility(scenario: ActivityScenario<MainActivity>) = scenarioField<View>(scenario, "blackCover").visibility
+
+    private fun <T> scenarioField(scenario: ActivityScenario<MainActivity>, name: String): T {
+        var value: T? = null
+        scenario.onActivity { activity ->
+            @Suppress("UNCHECKED_CAST")
+            value = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(activity) as T?
+        }
+        @Suppress("UNCHECKED_CAST")
+        return value as T
     }
 
-    private fun isPlaying(scenario: ActivityScenario<MainActivity>): Boolean =
-        withController(scenario) { it?.isPlaying == true }
-
-    private fun playbackState(scenario: ActivityScenario<MainActivity>): Int =
-        withController(scenario) { it?.playbackState ?: Player.STATE_IDLE }
-
-    private fun mediaItemCount(scenario: ActivityScenario<MainActivity>): Int =
-        withController(scenario) { it?.mediaItemCount ?: 0 }
-
-    private fun currentPosition(scenario: ActivityScenario<MainActivity>): Long =
-        withController(scenario) { it?.currentPosition ?: -1L }
-
-    private fun currentMediaUri(scenario: ActivityScenario<MainActivity>): String? =
-        withController(scenario) { it?.currentMediaItem?.localConfiguration?.uri?.toString() }
-
-    private fun <T> withController(
-        scenario: ActivityScenario<MainActivity>,
-        action: (MediaController?) -> T
-    ): T {
+    private fun <T> withController(scenario: ActivityScenario<MainActivity>, action: (MediaController?) -> T): T {
         var result: T? = null
-        scenario.onActivity { active -> result = action(controller(active)) }
+        scenario.onActivity { result = action(controller(it)) }
         @Suppress("UNCHECKED_CAST")
         return result as T
     }
 
     private fun awaitController(scenario: ActivityScenario<MainActivity>) {
-        await("MediaController connection", 12_000L) {
-            withController(scenario) { it?.isConnected == true }
-        }
+        await("MediaController connection", 12_000L) { withController(scenario) { it?.isConnected == true } }
     }
 
     private fun await(description: String, timeoutMs: Long, condition: () -> Boolean) {
@@ -216,9 +177,5 @@ class PlaybackProcessDeathRecoveryTest {
             SystemClock.sleep(40L)
         }
         assertTrue("Timed out waiting for: $description", condition())
-    }
-
-    companion object {
-        private const val POSITION_TOLERANCE_MS = 1_800L
     }
 }
