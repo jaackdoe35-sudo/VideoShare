@@ -146,10 +146,11 @@ class MainActivity : Activity() {
         object : Player.Listener {
         override fun onRenderedFirstFrame() {
             if (!isCurrentSelection(boundController)) return
-            // Ignore a late renderer callback from a paused or detached surface.
-            // Only an actual frame rendered during active playback may uncover
-            // the video and satisfy the first-frame watchdog.
-            if (boundController.isPlaying != true || !playbackStarted) return
+            // The player callback can arrive before the controller's
+            // onIsPlayingChanged callback updates the Activity's cached state.
+            // The controller is the authoritative source: accept the frame only
+            // when this selected item is actually advancing.
+            if (!boundController.isPlaying) return
             firstFrameRendered = true
             cancelFirstFrameWatchdog()
             if (::blackCover.isInitialized) {
@@ -251,6 +252,22 @@ class MainActivity : Activity() {
             !connectionErrorDetail.isNullOrBlank() ||
             startCommandIssued
         ) return@Runnable
+
+        // A recovered session may already be playing while its state callback
+        // is still queued. Never restart the current selection at zero merely
+        // because the Activity's cached playbackStarted flag is stale.
+        val activeBeforeStart = controller
+        val selectedUriText = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+        val currentUriText = activeBeforeStart?.currentMediaItem
+            ?.localConfiguration?.uri?.toString()
+        val selectedItemAlreadyPlaying = activeBeforeStart?.isPlaying == true &&
+            HandoffPolicy.shouldPersistPlayerState(selectedUriText, currentUriText)
+        if (playbackStarted || selectedItemAlreadyPlaying) {
+            clearPendingPlaybackStart()
+            handoffResumeElapsedMs = null
+            return@Runnable
+        }
+
         if (!isPendingHandoffFresh()) {
             clearPendingPlaybackStart()
             handoffResumeElapsedMs = null
