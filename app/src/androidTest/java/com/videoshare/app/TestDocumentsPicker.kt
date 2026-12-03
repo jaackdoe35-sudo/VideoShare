@@ -11,9 +11,9 @@ import org.junit.Assert.assertTrue
 /**
  * Shared DocumentsUI navigation for tests that exercise ACTION_OPEN_DOCUMENT.
  *
- * DocumentsUI can reorder root rows asynchronously while refreshing providers.
- * Never retain a TextView's coordinates across that refresh: resolve the title
- * repeatedly and click the freshly resolved title only after its bounds settle.
+ * The picker refreshes its roots asynchronously. Resolve each row from a
+ * fresh accessibility hierarchy and retry stale-node races instead of tapping
+ * coordinates captured before a provider refresh.
  */
 internal object TestDocumentsPicker {
     private const val TEST_PROVIDER_TITLE = "VideoShare Test Provider"
@@ -67,53 +67,42 @@ internal object TestDocumentsPicker {
         var stableSamples = 0
 
         while (SystemClock.elapsedRealtime() < deadline) {
-            val currentTitle = try {
-                device.findObject(By.text(text))
-            } catch (_: Exception) {
-                null
-            }
-            val currentBounds = try {
-                currentTitle?.visibleBounds
-            } catch (_: Exception) {
-                null
-            }
+            try {
+                val currentTitle = device.findObject(By.text(text))
+                val currentBounds = currentTitle?.visibleBounds
 
-            if (currentTitle != null && currentTitle.isEnabled &&
-                currentBounds != null && !currentBounds.isEmpty
-            ) {
-                if (currentBounds == previousBounds) {
-                    stableSamples += 1
+                if (currentTitle != null && currentTitle.isEnabled &&
+                    currentBounds != null && !currentBounds.isEmpty
+                ) {
+                    if (currentBounds == previousBounds) {
+                        stableSamples += 1
+                    } else {
+                        stableSamples = 0
+                    }
+                    previousBounds = currentBounds
+
+                    // Re-read after two stable intervals. The click is sent to
+                    // the current node, never to a cached screen coordinate.
+                    if (stableSamples >= 2) {
+                        val freshTitle = device.findObject(By.text(text))
+                        val freshBounds = freshTitle?.visibleBounds
+                        if (freshTitle != null && freshTitle.isEnabled &&
+                            freshBounds != null && freshBounds == currentBounds
+                        ) {
+                            freshTitle.click()
+                            return true
+                        }
+                        previousBounds = null
+                        stableSamples = 0
+                    }
                 } else {
-                    stableSamples = 0
-                }
-                previousBounds = currentBounds
-
-                // Three independent hierarchy reads prevent using a row's old
-                // position while DocumentsUI is still reordering its root list.
-                if (stableSamples >= 2) {
-                    val freshTitle = try {
-                        device.findObject(By.text(text))
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val freshBounds = try {
-                        freshTitle?.visibleBounds
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (freshTitle != null && freshTitle.isEnabled &&
-                        freshBounds != null && freshBounds == currentBounds
-                    ) {
-                        // UiObject2.click() injects a tap at this fresh node's
-                        // center. DocumentsUI's row handles the tap even when
-                        // the title TextView itself is not marked clickable.
-                        freshTitle.click()
-                        return true
-                    }
                     previousBounds = null
                     stableSamples = 0
                 }
-            } else {
+            } catch (_: Exception) {
+                // DocumentsUI may replace nodes while refreshing provider roots.
+                // Retry with a new hierarchy snapshot instead of failing on a
+                // transient StaleObjectException.
                 previousBounds = null
                 stableSamples = 0
             }
@@ -123,5 +112,4 @@ internal object TestDocumentsPicker {
 
         return false
     }
-
 }
