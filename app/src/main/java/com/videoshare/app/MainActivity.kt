@@ -497,6 +497,7 @@ class MainActivity : Activity() {
                 controller?.let { handleControllerCommandFailure(it, error) }
             }
             playbackStarted = false
+            setScreenAwake(false)
             preferences.edit()
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                 .apply()

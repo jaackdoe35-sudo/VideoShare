@@ -178,7 +178,7 @@ jobs:
           retention-days: 14
 
       - name: Upload verified debug APK
-        if: ${{ success() && steps.verify_apk.outcome == 'success' }}
+        if: ${{ always() && steps.verify_apk.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: VideoShare-verified-debug-apk
