@@ -43,7 +43,7 @@ internal object TestDocumentsPicker {
         if (fixture == null) {
             val hierarchy = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "picker-hierarchy.xml")
             device.dumpWindowHierarchy(hierarchy)
-            val snapshot = hierarchy.takeIf { it.exists() }?.readText().orEmpty()
+            val snapshot = hierarchy.takeIf { it.exists() }?.let { String(it.readBytes(), Charsets.UTF_8) }.orEmpty()
             throw AssertionError(
                 "Test document was not listed after opening VideoShare Test Provider. " +
                     "Current picker hierarchy:\n" + snapshot
