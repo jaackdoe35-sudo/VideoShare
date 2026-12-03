@@ -86,11 +86,29 @@ internal object TestDocumentsPicker {
         val targetPackage = InstrumentationRegistry.getInstrumentation().targetContext.packageName
         val deadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MS
         var openActionClicked = false
+        var immersivePromptDismissed = false
 
         while (SystemClock.elapsedRealtime() < deadline) {
             if (device.currentPackageName == targetPackage) {
                 Log.d(TAG, "DocumentsUI returned the selected document to $targetPackage")
                 return
+            }
+
+            // First launch of an immersive Activity on Android 15 can display
+            // a system-owned "Viewing full screen" confirmation above the
+            // resumed app. In that state currentPackageName is "android",
+            // even though the Activity underneath is already VideoShare.
+            val immersiveTitle = device.findObject(By.res("android:id/immersive_cling_title"))
+            val immersiveDismiss = device.findObject(By.res("android:id/ok"))
+            if (!immersivePromptDismissed &&
+                immersiveTitle?.text == "Viewing full screen" &&
+                immersiveDismiss != null && immersiveDismiss.isEnabled
+            ) {
+                Log.d(TAG, "Dismissing Android's first-use immersive-mode confirmation")
+                immersiveDismiss.click()
+                immersivePromptDismissed = true
+                SystemClock.sleep(100L)
+                continue
             }
 
             if (!openActionClicked) {
@@ -119,6 +137,7 @@ internal object TestDocumentsPicker {
             "Document picker did not return to " + targetPackage +
                 " after selecting the fixture. Current package=" + device.currentPackageName +
                 ", explicit Open clicked=" + openActionClicked +
+                ", immersive prompt dismissed=" + immersivePromptDismissed +
                 ". Current picker hierarchy:\n" + snapshot
         )
     }
