@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the emulator tests in one Bash process so variables, functions and EXIT
-# traps are preserved. Invoked as one command by android-emulator-runner.
+# Run the process-death phases without Gradle's connected-test uninstall
+# cleanup between them. Install both APKs once, then invoke AndroidJUnitRunner
+# directly so app data and persistable URI grants survive the target force-stop.
 set -Eeuo pipefail
 
 WORKSPACE="$(git rev-parse --show-toplevel)"
@@ -31,26 +32,95 @@ capture_diagnostics_on_failure() {
 }
 trap capture_diagnostics_on_failure EXIT
 
+APP_PACKAGE="com.videoshare.app"
+TEST_PACKAGE="com.videoshare.app.test"
 PROCESS_TEST_CLASS="com.videoshare.app.PlaybackProcessDeathRecoveryTest"
+APP_APK="$WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+TEST_APK="$WORKSPACE/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+
+test -s "$APP_APK"
+test -s "$TEST_APK"
+
+echo "=== Install VideoShare and instrumentation APKs exactly once ==="
+adb install -r "$APP_APK"
+adb install -r -t "$TEST_APK"
+
+INSTRUMENTATION_LINE="$(
+  adb shell pm list instrumentation | tr -d '\r' |
+    grep -F "$TEST_PACKAGE/" | head -n 1 || true
+)"
+if [[ -z "$INSTRUMENTATION_LINE" ]]; then
+  echo "FAIL: Android did not register the VideoShare test instrumentation."
+  adb shell pm list instrumentation
+  exit 1
+fi
+INSTRUMENTATION_COMPONENT="${INSTRUMENTATION_LINE#instrumentation:}"
+INSTRUMENTATION_COMPONENT="${INSTRUMENTATION_COMPONENT%% *}"
+echo "Instrumentation component: $INSTRUMENTATION_COMPONENT"
+
+APP_PACKAGE_PATH="$(adb shell pm path "$APP_PACKAGE" | tr -d '\r')"
+TEST_PACKAGE_PATH="$(adb shell pm path "$TEST_PACKAGE" | tr -d '\r')"
+if [[ -z "$APP_PACKAGE_PATH" || -z "$TEST_PACKAGE_PATH" ]]; then
+  echo "FAIL: VideoShare APKs are not both installed."
+  exit 1
+fi
+
+assert_installations_preserved() {
+  local app_path test_path
+  app_path="$(adb shell pm path "$APP_PACKAGE" | tr -d '\r')"
+  test_path="$(adb shell pm path "$TEST_PACKAGE" | tr -d '\r')"
+  if [[ "$app_path" != "$APP_PACKAGE_PATH" || "$test_path" != "$TEST_PACKAGE_PATH" ]]; then
+    echo "FAIL: Android replaced or removed an installed APK between process-death phases."
+    echo "Initial app path: $APP_PACKAGE_PATH"
+    echo "Current app path: $app_path"
+    echo "Initial test path: $TEST_PACKAGE_PATH"
+    echo "Current test path: $test_path"
+    return 1
+  fi
+}
+
+run_instrumentation() {
+  local label="$1"
+  shift
+  local log_file="$DIAG_DIR/$label-instrumentation.txt"
+  local adb_status=0
+  local instrumentation_code
+
+  echo "=== Instrumentation: $label ==="
+  adb shell am instrument -w -r "$@" "$INSTRUMENTATION_COMPONENT" > "$log_file" 2>&1 || adb_status=$?
+  cat "$log_file"
+
+  instrumentation_code="$(
+    sed -n 's/^INSTRUMENTATION_CODE:[[:space:]]*//p' "$log_file" |
+      tr -d '\r' | tail -n 1
+  )"
+  if (( adb_status != 0 )) || [[ "$instrumentation_code" != "0" ]]; then
+    echo "FAIL: $label instrumentation returned adb_status=$adb_status, instrumentation_code=${instrumentation_code:-missing}."
+    return 1
+  fi
+}
 
 echo "=== Process recovery: phase 1, prepare persisted active playback ==="
-gradle --no-daemon connectedDebugAndroidTest \
-  "-Pandroid.testInstrumentationRunnerArguments.class=${PROCESS_TEST_CLASS}#preparePlayingDocumentForExternalProcessDeath"
+run_instrumentation "process-recovery-prepare" \
+  -e class "${PROCESS_TEST_CLASS}#preparePlayingDocumentForExternalProcessDeath"
+assert_installations_preserved
 
-echo "=== Process recovery: terminate app process from CI host ==="
-adb shell am force-stop com.videoshare.app
-remaining_pid="$(adb shell pidof com.videoshare.app 2>/dev/null | tr -d '\r' || true)"
+echo "=== Process recovery: terminate only the target app process from CI host ==="
+adb shell am force-stop "$APP_PACKAGE"
+remaining_pid="$(adb shell pidof "$APP_PACKAGE" 2>/dev/null | tr -d '\r' || true)"
 if [[ -n "$remaining_pid" ]]; then
   echo "FAIL: VideoShare process survived host force-stop: $remaining_pid"
   exit 1
 fi
+assert_installations_preserved
 
 echo "=== Process recovery: phase 2, relaunch and verify persisted state ==="
-gradle --no-daemon connectedDebugAndroidTest \
-  "-Pandroid.testInstrumentationRunnerArguments.class=${PROCESS_TEST_CLASS}#verifyPlaybackRecoveryAfterExternalProcessDeath"
+run_instrumentation "process-recovery-verify" \
+  -e class "${PROCESS_TEST_CLASS}#verifyPlaybackRecoveryAfterExternalProcessDeath"
+assert_installations_preserved
 
 echo "=== Remaining Android instrumentation suite ==="
-gradle --no-daemon connectedDebugAndroidTest \
-  "-Pandroid.testInstrumentationRunnerArguments.notClass=${PROCESS_TEST_CLASS}"
+run_instrumentation "remaining-instrumentation-suite" \
+  -e notClass "$PROCESS_TEST_CLASS"
 
 echo "=== Android instrumentation suite completed ==="
