@@ -45,7 +45,7 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 
 A successful APK build proves packaging and manifest configuration, not end-to-end screen-sharing behavior. Use the [device acceptance test plan](docs/DEVICE_ACCEPTANCE_TESTS.md).
 
-CI run [#493](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47095079565) passed on commit `89293601fbf06b213d71f4badfe760a564e5ed3b`: source verification, unit tests, Android lint, debug and instrumentation APK builds, all 18 emulator instrumentation tests, merged-manifest permission allowlist, APK signature verification and artifact uploads. The dependency refresh in this audit is a new candidate and requires its own complete CI run.
+CI run [#493](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47095079565) passed on commit `89293601fbf06b213d71f4badfe760a564e5ed3b`. The dependency refresh also passed full CI in [run #494](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47103090773) on commit `204483eb561378ce0122215b379b13f9692b18c6`: source verification, unit tests, Android lint, debug and instrumentation APK builds, all 18 emulator instrumentation tests, merged-manifest permission allowlist, APK signature verification and artifact uploads.
 
 The automated source checks run before the APK build:
 
