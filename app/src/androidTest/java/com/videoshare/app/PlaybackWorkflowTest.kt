@@ -75,7 +75,7 @@ class PlaybackWorkflowTest {
         preferences.edit().clear().commit()
         File(targetContext.cacheDir, FIXTURE_NAME).delete()
         File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
-        File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME).delete()
+        File(instrumentation.context.cacheDir, TestDocumentsProviderRuntime.FIXTURE_NAME).delete()
     }
 
     @Test
@@ -439,7 +439,7 @@ class PlaybackWorkflowTest {
     @Test
     fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
         var selected: Uri? = null
-        val fixture = File(instrumentation.context.cacheDir, TestDocumentsProvider.FIXTURE_NAME)
+        val fixture = File(instrumentation.context.cacheDir, TestDocumentsProviderRuntime.FIXTURE_NAME)
         val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
             .bufferedReader(Charsets.US_ASCII).use { it.readText() }
         fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
@@ -461,7 +461,7 @@ class PlaybackWorkflowTest {
             selected = Uri.parse(
                 requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
             )
-            assertEquals(TestDocumentsProvider.AUTHORITY, selected!!.authority)
+            assertEquals(TestDocumentsProviderRuntime.AUTHORITY, selected!!.authority)
             assertTrue(
                 "Selected document URI does not have a persisted read grant",
                 targetContext.contentResolver.persistedUriPermissions.any {
