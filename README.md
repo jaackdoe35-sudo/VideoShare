@@ -24,7 +24,7 @@ To select another video, use Android Back to return to the single **Choose video
 - Media3 promotes the service to a foreground media-playback service while playback is active and supplies the media-session notification.
 - Media3's default `onTaskRemoved` behavior keeps an ongoing foreground playback session running when the app is dismissed from Recents.
 - The service records the selected URI, playback position and play state approximately once per second.
-- When Android restarts the media service after an eligible process crash, the service reconstructs the media item and attempts to resume from the saved position.
+- The service includes Media3's sticky-service recovery path for eligible crashes. The current CI recovery test verifies persisted URI, grant and playback state across a target-app force-stop followed by a clean Activity launch; it does not independently prove Android automatically restarts the foreground service after an arbitrary process crash.
 - The Activity reconnects to the existing media session after recreation rather than creating a second player.
 
 This improves resilience against Activity recreation, ordinary service/process interruption and accidental removal from Recents. It cannot prevent every Xiaomi/Android force-stop, explicit Stop action, severe resource-pressure kill, decoder failure, storage removal or OS shutdown. A recovery attempt may cause a short interruption.
@@ -44,6 +44,8 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 ## Verification
 
 A successful APK build proves packaging and manifest configuration, not end-to-end screen-sharing behavior. Use the [device acceptance test plan](docs/DEVICE_ACCEPTANCE_TESTS.md).
+
+CI run [#493](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47095079565) passed on commit `89293601fbf06b213d71f4badfe760a564e5ed3b`: source verification, unit tests, Android lint, debug and instrumentation APK builds, all 18 emulator instrumentation tests, merged-manifest permission allowlist, APK signature verification and artifact uploads. The dependency refresh in this audit is a new candidate and requires its own complete CI run.
 
 The automated source checks run before the APK build:
 

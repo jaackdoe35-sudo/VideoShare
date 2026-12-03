@@ -75,6 +75,7 @@ def main() -> int:
     require("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" in permissions,
             "FOREGROUND_SERVICE_MEDIA_PLAYBACK permission is declared")
 
+    root_gradle = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
     gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
     activity = (ROOT / "app/src/main/java/com/videoshare/app/MainActivity.kt").read_text(encoding="utf-8")
     service_source = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackService.kt").read_text(encoding="utf-8")
@@ -116,8 +117,13 @@ def main() -> int:
             "FIXTURE_NAME" in provider_source and "openDocument(" in provider_source,
             "Test DocumentsProvider exposes its root, fixture and read stream")
 
-    require("androidx.media3:media3-session:1.10.0" in gradle,
-            "Media3 session dependency is declared")
+    require('id("org.jetbrains.kotlin.android") version "2.4.21"' in root_gradle,
+            "Kotlin Gradle plugin is pinned to 2.4.21")
+    require(all(version in gradle for version in (
+                "androidx.media3:media3-exoplayer:1.11.1",
+                "androidx.media3:media3-ui:1.11.1",
+                "androidx.media3:media3-session:1.11.1")),
+            "All Media3 modules are aligned on stable version 1.11.1")
     require('testImplementation("junit:junit:4.13.2")' in gradle,
             "JUnit unit-test dependency is declared")
     require("MediaController" in activity and "SessionToken" in activity,

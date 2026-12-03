@@ -119,12 +119,32 @@ Append one entry to `.agent/fix-journal.md` for each investigated issue. Do not 
 
 Use **FIXED** only when the regression and required surrounding checks pass. Use **LEAD** while evidence or verification is pending. Use **ESCALATED** when a defined escalation condition is met. Use **SYMPTOM-ONLY** only when the underlying cause remains unresolved.
 
-## Current starting point
+## Current starting point — 2026-12-03 fresh audit
 
-**Run 492 evidence:** source verification, unit tests, Android lint, both APK builds, package/manifest/signature verification, and APK upload passed. The custom instrumentation harness completed all three test invocations successfully: process-recovery preparation `OK (1 test)`, process-recovery verification after host force-stop `OK (1 test)`, and the remaining suite `OK (16 tests)`. Thus all 18 instrumentation tests passed in this run.
+**Baseline identity:** repository `jaackdoe35-sudo/VideoShare`; branch `feature/blank-whatsapp-playback`; baseline commit `89293601fbf06b213d71f4badfe760a564e5ed3b`; PR #5 **OPEN / DRAFT / NOT MERGED**. GitHub reports PR #5 `mergeable=false` / `mergeable_state=dirty`; the feature branch is one commit behind main. Do not merge. The main-only commit modifies the predecessor version of `MainActivity.kt`, which the feature branch substantially rewrites. Resolve the conflict deliberately before any future merge.
 
-**Run 492 final failure:** after the tests passed, Bash reported `scripts/ci/run-android-emulator-tests.sh: line 140: syntax error near unexpected token '|'`. Inspection found an orphaned pipeline and a duplicate stale copy of the test sequence after the script's final completion message. The test runner's logic and test results are not the failure; the script file has invalid trailing content.
+**Run 493:** [workflow run](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47095079565), commit `89293601fbf06b213d71f4badfe760a564e5ed3b`, completed successfully. Source/manifest verifier, `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest`, all instrumentation tests and APK package/manifest/signature checks passed. Instrumentation summaries: process-recovery preparation `OK (1 test)`, process-recovery verification `OK (1 test)`, remaining suite `OK (16 tests)` — 18 tests total. APK package `com.videoshare.app`, version 2.2 / versionCode 22; APK Signature Scheme v2 verified; SHA-256 `536c71764f27a6ffda77e7a7dffa6e69abe5b9f12d6e05fa72b34bb1ff3181bc`. Both workflow artifacts uploaded.
 
-**Current correction committed/pending verification:** remove the orphaned duplicate tail, retaining the first complete implementation. Require `bash -n scripts/ci/run-android-emulator-tests.sh` and a full CI rerun to pass before advancing.
+**Fresh audit observations on the baseline:**
+- Reviewed Activity, playback service, handoff/error policies, both manifests, test document provider, all unit/instrumentation tests, CI runner, static verifier, Gradle files, README and device acceptance guides.
+- No confirmed exploitable defect established in the reviewed app paths. Production manifest declares foreground media playback permissions and does not request INTERNET. CI checks an exact merged permission allowlist.
+- Exported MediaSessionService applies trusted-controller / exact Media3 fallback access policy, with unit tests. URI selection uses ACTION_OPEN_DOCUMENT, persistable read grant, permission verification and descriptor-open validation.
+- Playback uses paused standby behind black cover, three-second foreground-return handoff, seek-to-zero, repeat-one, first-rendered-frame cover removal, playback/start watchdogs, persisted URI/position/state, stale callback guards and bounded controller reconnection.
+- Static pattern review found no WebView, dynamic code execution/loading, runtime shell execution, unsafe deserialization, MD5/SHA-1, hard-coded credential literals or TODO/FIXME/HACK markers in reviewed source/test files. Reflection is limited to instrumentation tests. Production exception handlers were inspected; controller errors route to recovery, file access errors are surfaced, and release/cleanup catches are best-effort cleanup.
+- The two-phase process-death test host force-stops the target package and then manually launches a new Activity. It verifies durable URI/grant/checkpoint and resumed playback, but does **not** directly prove Android independently restarts a crashed foreground service via sticky recovery.
+- CI emulator is API 35 / Google APIs / x86_64, software-rendering fallback. It is not a Xiaomi HyperOS device.
+- No Redmi Note 14 4G / HyperOS / WhatsApp share test or second-device recipient test has been performed.
+- CI builds a debug APK only. No signed release build, minification, AAB, Play upload, or upgrade-install test has been run.
+- Workflow actions use major-version tags, not immutable commit-SHA pins. No dependency SBOM/vulnerability scan or CodeQL workflow is configured. Branch has no protection or required checks. These are assurance gaps, not evidence of an exploitable app defect.
+- No Gradle Wrapper is committed; reproducing CI locally requires a separately installed compatible Gradle/Android toolchain.
 
-PR #5 remains **OPEN and DRAFT**. Preserve that state.
+**Dependency refresh candidate:** Media3 modules update from 1.10.0 to stable 1.11.1; Kotlin Gradle plugin updates from 2.0.21 to 2.4.21. Published compatibility ranges support KGP 2.4.21 with Gradle 8.11.1 and AGP 8.10.1. Static verification is strengthened to enforce these pins. README recovery wording is corrected. All candidate changes require a fresh full CI run.
+
+## Current gate status
+- **Steps 1–6:** completed for previously investigated CI failures.
+- **Step 7:** passed on baseline Run 493; pending on the dependency-refresh candidate.
+- **Step 8:** no unexplained failures remain from Run 493; repeat after candidate run.
+- **Step 9:** baseline source/security review completed; re-review candidate after CI. Automatic sticky-service crash restart remains unverified. Actual-device acceptance remains unverified.
+- **Step 10:** not ready to declare. Overall status **NOT YET VERIFIED** until candidate CI and required device acceptance evidence are complete.
+
+PR #5 must remain **OPEN and DRAFT**. Never merge or close it as part of this sequence.
