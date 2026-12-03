@@ -81,6 +81,40 @@ def main() -> int:
     policy = (ROOT / "app/src/main/java/com/videoshare/app/HandoffPolicy.kt").read_text(encoding="utf-8")
     tests = (ROOT / "app/src/test/java/com/videoshare/app/HandoffPolicyTest.kt").read_text(encoding="utf-8")
 
+    # The picker instrumentation test must use the same Java provider that
+    # is registered in the androidTest manifest. This catches stale class
+    # references before they reach the Android test compiler.
+    test_manifest = ET.parse(ROOT / "app/src/androidTest/AndroidManifest.xml").getroot()
+    test_providers = test_manifest.find("application").findall("provider")
+    require(len(test_providers) == 1,
+            "Instrumentation APK declares exactly one test DocumentsProvider")
+    provider = test_providers[0]
+    provider_class = provider.attrib.get(ANDROID + "name")
+    provider_authority = provider.attrib.get(ANDROID + "authorities")
+    require(provider_class == "com.videoshare.app.TestDocumentsProviderRuntime",
+            "Instrumentation manifest registers the Java DocumentsProvider")
+    provider_source = (ROOT / "app/src/androidTest/java/com/videoshare/app/TestDocumentsProviderRuntime.java").read_text(encoding="utf-8")
+    picker_helper = (ROOT / "app/src/androidTest/java/com/videoshare/app/TestDocumentsPicker.kt").read_text(encoding="utf-8")
+    process_test = (ROOT / "app/src/androidTest/java/com/videoshare/app/PlaybackProcessDeathRecoveryTest.kt").read_text(encoding="utf-8")
+    workflow_test = (ROOT / "app/src/androidTest/java/com/videoshare/app/PlaybackWorkflowTest.kt").read_text(encoding="utf-8")
+    require(provider_authority == "com.videoshare.app.test.documents" and
+            'AUTHORITY = "com.videoshare.app.test.documents"' in provider_source,
+            "Test provider authority matches the registered manifest authority")
+    require("TestDocumentsProviderRuntime.FIXTURE_NAME" in picker_helper and
+            "TestDocumentsProviderRuntime.AUTHORITY" in process_test and
+            "TestDocumentsProviderRuntime.AUTHORITY" in workflow_test,
+            "Picker and playback tests reference the registered Java provider")
+    require("TestDocumentsProvider." not in picker_helper + process_test + workflow_test,
+            "No instrumentation test references the removed Kotlin provider")
+    require(not (ROOT / "app/src/androidTest/java/com/videoshare/app/TestDocumentsProvider.kt").exists(),
+            "Unused duplicate Kotlin DocumentsProvider is absent")
+    fixture_asset = ROOT / "app/src/androidTest/assets/handoff_fixture.mp4.b64"
+    require(fixture_asset.is_file() and fixture_asset.stat().st_size > 0,
+            "Provider-backed MP4 fixture is bundled in the instrumentation APK")
+    require("VideoShare Test Provider" in provider_source and
+            "FIXTURE_NAME" in provider_source and "openDocument(" in provider_source,
+            "Test DocumentsProvider exposes its root, fixture and read stream")
+
     require("androidx.media3:media3-session:1.10.0" in gradle,
             "Media3 session dependency is declared")
     require('testImplementation("junit:junit:4.13.2")' in gradle,
