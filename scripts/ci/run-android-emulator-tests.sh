@@ -98,9 +98,21 @@ run_instrumentation() {
   normalized_log="$(tr -d '\r' < "$log_file")"
   test_summary="$(
     printf '%s\n' "$normalized_log" |
-      grep -E '^OK \([1-9][0-9]* tests?\)
-}
+      grep -E '^OK \([1-9][0-9]* tests?\)$' | tail -n 1 || true
+  )"
+  failure_summary="$(
+    printf '%s\n' "$normalized_log" |
+      grep -E '^(FAILURES!!!|INSTRUMENTATION_FAILED:)' | head -n 1 || true
+  )"
 
+  if (( adb_status != 0 )) || [[ -z "$test_summary" ]] || [[ -n "$failure_summary" ]]; then
+    echo "FAIL: $label instrumentation returned adb_status=$adb_status."
+    echo "JUnit success summary: $test_summary"
+    echo "JUnit failure marker: $failure_summary"
+    return 1
+  fi
+  echo "PASS: $label — $test_summary"
+}
 echo "=== Process recovery: phase 1, prepare persisted active playback ==="
 run_instrumentation "process-recovery-prepare" \
   -e class "${PROCESS_TEST_CLASS}#preparePlayingDocumentForExternalProcessDeath"
