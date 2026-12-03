@@ -484,7 +484,7 @@ class PlaybackWorkflowTest {
             assertTrue(
                 "Selected document URI does not have a persisted read grant",
                 targetContext.contentResolver.persistedUriPermissions.any {
-                    it.uri == selected && it.isReadPermission
+                    it.uri == selectedUri && it.isReadPermission
                 }
             )
             await("provider-backed video becomes prepared", timeoutMs = 12_000L) {
