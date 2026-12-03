@@ -37,7 +37,7 @@ internal object TestDocumentsPicker {
         )
 
         val fixture = device.wait(
-            Until.findObject(By.text(TestDocumentsProvider.FIXTURE_NAME)),
+            Until.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)),
             PICKER_TIMEOUT_MS
         )
         assertNotNull(
@@ -47,7 +47,7 @@ internal object TestDocumentsPicker {
 
         assertTrue(
             "Test fixture row did not become stable and clickable",
-            clickStableRow(device, TestDocumentsProvider.FIXTURE_NAME, PICKER_TIMEOUT_MS)
+            clickStableRow(device, TestDocumentsProviderRuntime.FIXTURE_NAME, PICKER_TIMEOUT_MS)
         )
 
         val openAction = device.wait(
