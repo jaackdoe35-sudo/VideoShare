@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsProvider;
 import android.util.Base64;
+import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -26,6 +27,7 @@ import java.nio.charset.StandardCharsets;
  * Kotlin runtime from the provider process class loader.
  */
 public final class TestDocumentsProviderRuntime extends DocumentsProvider {
+    private static final String TAG = "VideoShareTestProvider";
     public static final String AUTHORITY = "com.videoshare.app.test.documents";
     public static final String ROOT_ID = "videoshare-test-root";
     public static final String DOCUMENT_ID = "handoff-fixture";
@@ -57,6 +59,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
 
     @Override
     public Cursor queryRoots(String[] projection) {
+        Log.i(TAG, "queryRoots projection=" + java.util.Arrays.toString(projection));
         String[] columns = normalizeProjection(projection, DEFAULT_ROOT_PROJECTION);
         MatrixCursor cursor = new MatrixCursor(columns);
         MatrixCursor.RowBuilder row = cursor.newRow();
@@ -76,6 +79,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
     @Override
     public Cursor queryDocument(String documentId, String[] projection)
             throws FileNotFoundException {
+        Log.i(TAG, "queryDocument id=" + documentId + " projection=" + java.util.Arrays.toString(projection));
         if (!ROOT_ID.equals(documentId) && !DOCUMENT_ID.equals(documentId)) {
             throw new FileNotFoundException("Unknown test document: " + documentId);
         }
@@ -96,13 +100,20 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
             String parentDocumentId,
             String[] projection,
             String sortOrder) throws FileNotFoundException {
+        Log.i(TAG, "queryChildDocuments parent=" + parentDocumentId + " projection=" + java.util.Arrays.toString(projection));
         if (!ROOT_ID.equals(parentDocumentId)) {
             throw new FileNotFoundException("Unknown test folder: " + parentDocumentId);
         }
 
         String[] columns = normalizeProjection(projection, DEFAULT_DOCUMENT_PROJECTION);
         MatrixCursor cursor = new MatrixCursor(columns);
-        addFixtureRow(cursor.newRow(), columns);
+        try {
+            addFixtureRow(cursor.newRow(), columns);
+            Log.i(TAG, "queryChildDocuments returned fixture " + FIXTURE_NAME + " columns=" + java.util.Arrays.toString(columns));
+        } catch (FileNotFoundException error) {
+            Log.e(TAG, "queryChildDocuments could not build fixture row", error);
+            throw error;
+        }
         return cursor;
     }
 
@@ -122,6 +133,7 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
         try {
             pipe = ParcelFileDescriptor.createReliablePipe();
         } catch (IOException error) {
+            Log.e(TAG, "Unable to load fixture asset " + FIXTURE_ASSET, error);
             FileNotFoundException failure =
                     new FileNotFoundException("Unable to create fixture pipe");
             failure.initCause(error);

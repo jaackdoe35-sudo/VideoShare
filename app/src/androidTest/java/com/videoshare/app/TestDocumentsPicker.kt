@@ -40,10 +40,15 @@ internal object TestDocumentsPicker {
             Until.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)),
             PICKER_TIMEOUT_MS
         )
-        assertNotNull(
-            "Test document was not listed after opening VideoShare Test Provider",
-            fixture
-        )
+        if (fixture == null) {
+            val hierarchy = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "picker-hierarchy.xml")
+            device.dumpWindowHierarchy(hierarchy)
+            val snapshot = hierarchy.takeIf { it.exists() }?.readText().orEmpty()
+            throw AssertionError(
+                "Test document was not listed after opening VideoShare Test Provider. " +
+                    "Current picker hierarchy:\n" + snapshot
+            )
+        }
 
         assertTrue(
             "Test fixture row did not become stable and clickable",
