@@ -146,15 +146,18 @@ class MainActivity : Activity() {
         object : Player.Listener {
         override fun onRenderedFirstFrame() {
             if (!isCurrentSelection(boundController)) return
-            // The player callback can arrive before the controller's
-            // onIsPlayingChanged callback updates the Activity's cached state.
-            // The controller is the authoritative source: accept the frame only
-            // when this selected item is actually advancing.
-            if (!boundController.isPlaying) return
+            // Surface attachment is gated by playWhenReady. Media3 may render
+            // the first frame while buffering, before isPlaying becomes true.
+            // Record that frame now; onIsPlayingChanged(true) will reveal it
+            // once playback is actually advancing. Requiring isPlaying here
+            // loses the one-shot callback and can leave the black cover stuck.
+            if (!boundController.playWhenReady) return
             firstFrameRendered = true
-            cancelFirstFrameWatchdog()
-            if (::blackCover.isInitialized) {
-                blackCover.visibility = View.GONE
+            if (boundController.isPlaying) {
+                cancelFirstFrameWatchdog()
+                if (::blackCover.isInitialized) {
+                    blackCover.visibility = View.GONE
+                }
             }
         }
 
