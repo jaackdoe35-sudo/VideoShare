@@ -299,6 +299,49 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun clearingSelectionWhileControllerDisconnectedClearsServicePlaybackAfterReconnect() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("fixture is prepared before controller disconnect") {
+                playbackState(scenario) == Player.STATE_READY
+            }
+            assertTrue(
+                "Selected URI must be saved before disconnect",
+                !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
+            )
+
+            scenario.onActivity { activity ->
+                requireNotNull(PlaybackService.activeInstanceForTesting) {
+                    "PlaybackService instance was not available to the instrumentation test"
+                }.recreateMediaSessionForTesting()
+            }
+            await("controller disconnects before selection is cleared", timeoutMs = 8_000L) {
+                controllerOrNull(scenario) == null
+            }
+
+            scenario.onActivity { activity ->
+                MainActivity::class.java
+                    .getDeclaredMethod("showChooseScreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }
+                    .invoke(activity, true)
+            }
+
+            assertNull(
+                "Clearing the selection must remove its stored URI immediately",
+                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            )
+            await("controller reconnects and clears the service's stale media item", timeoutMs = 15_000L) {
+                isConnected(scenario) && mediaItemCount(scenario) == 0
+            }
+            assertFalse(
+                "Clearing the selected video must clear persisted playing state",
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            )
+        }
+    }
+
+    @Test
     fun invalidMediaUriRecordsPlaybackErrorAndDoesNotClaimSuccess() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
