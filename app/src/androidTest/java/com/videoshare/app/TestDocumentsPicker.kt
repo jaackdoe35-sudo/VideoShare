@@ -39,7 +39,12 @@ internal object TestDocumentsPicker {
 
         assertTrue(
             "Test provider root row did not become stable and clickable",
-            clickStableRow(device, TEST_PROVIDER_TITLE, PICKER_TIMEOUT_MS)
+            clickStableRow(
+                device,
+                TEST_PROVIDER_TITLE,
+                PICKER_TIMEOUT_MS,
+                rootsListOnly = true
+            )
         )
 
         val fixture = device.wait(
@@ -79,14 +84,25 @@ internal object TestDocumentsPicker {
         requireNotNull(openAction).click()
     }
 
-    private fun clickStableRow(device: UiDevice, text: String, timeoutMs: Long): Boolean {
+    private fun clickStableRow(
+        device: UiDevice,
+        text: String,
+        timeoutMs: Long,
+        rootsListOnly: Boolean = false
+    ): Boolean {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         var previousBounds: Rect? = null
         var stableSamples = 0
 
         while (SystemClock.elapsedRealtime() < deadline) {
             try {
-                val currentTitle = device.findObject(By.text(text))
+                val currentTitle = if (rootsListOnly) {
+                    device.findObject(
+                        By.res("com.google.android.documentsui:id/roots_list")
+                    )?.findObject(By.text(text))
+                } else {
+                    device.findObject(By.text(text))
+                }
                 val currentBounds = currentTitle?.visibleBounds
 
                 if (currentTitle != null && currentTitle.isEnabled &&
@@ -102,7 +118,13 @@ internal object TestDocumentsPicker {
                     // Re-read after two stable intervals. The click is sent to
                     // the current node, never to a cached screen coordinate.
                     if (stableSamples >= 2) {
-                        val freshTitle = device.findObject(By.text(text))
+                        val freshTitle = if (rootsListOnly) {
+                            device.findObject(
+                                By.res("com.google.android.documentsui:id/roots_list")
+                            )?.findObject(By.text(text))
+                        } else {
+                            device.findObject(By.text(text))
+                        }
                         val freshBounds = freshTitle?.visibleBounds
                         val clickableRow = freshTitle?.let(::findClickableAncestor)
                         if (freshTitle != null && freshTitle.isEnabled &&
