@@ -84,20 +84,61 @@ run_instrumentation() {
   shift
   local log_file="$DIAG_DIR/$label-instrumentation.txt"
   local adb_status=0
-  local instrumentation_code
+  local normalized_log
+  local test_summary
+  local failure_summary
 
   echo "=== Instrumentation: $label ==="
   adb shell am instrument -w -r "$@" "$INSTRUMENTATION_COMPONENT" > "$log_file" 2>&1 || adb_status=$?
   cat "$log_file"
 
-  instrumentation_code="$(
-    sed -n 's/^INSTRUMENTATION_CODE:[[:space:]]*//p' "$log_file" |
-      tr -d '\r' | tail -n 1
+  # ActivityManager returns INSTRUMENTATION_CODE=-1 (Activity.RESULT_OK)
+  # when AndroidJUnitRunner completes normally. The JUnit summary, not that
+  # Android result code, is the authoritative assertion outcome.
+  normalized_log="$(tr -d '\r' < "$log_file")"
+  test_summary="$(
+    printf '%s\n' "$normalized_log" |
+      grep -E '^OK \([1-9][0-9]* tests?\)
+}
+
+echo "=== Process recovery: phase 1, prepare persisted active playback ==="
+run_instrumentation "process-recovery-prepare" \
+  -e class "${PROCESS_TEST_CLASS}#preparePlayingDocumentForExternalProcessDeath"
+assert_installations_preserved
+
+echo "=== Process recovery: terminate only the target app process from CI host ==="
+adb shell am force-stop "$APP_PACKAGE"
+remaining_pid="$(adb shell pidof "$APP_PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+if [[ -n "$remaining_pid" ]]; then
+  echo "FAIL: VideoShare process survived host force-stop: $remaining_pid"
+  exit 1
+fi
+assert_installations_preserved
+
+echo "=== Process recovery: phase 2, relaunch and verify persisted state ==="
+run_instrumentation "process-recovery-verify" \
+  -e class "${PROCESS_TEST_CLASS}#verifyPlaybackRecoveryAfterExternalProcessDeath"
+assert_installations_preserved
+
+echo "=== Remaining Android instrumentation suite ==="
+run_instrumentation "remaining-instrumentation-suite" \
+  -e notClass "$PROCESS_TEST_CLASS"
+
+echo "=== Android instrumentation suite completed ==="
+ | tail -n 1 || true
   )"
-  if (( adb_status != 0 )) || [[ "$instrumentation_code" != "0" ]]; then
-    echo "FAIL: $label instrumentation returned adb_status=$adb_status, instrumentation_code=${instrumentation_code:-missing}."
+  failure_summary="$(
+    printf '%s\n' "$normalized_log" |
+      grep -E '^(FAILURES!!!|INSTRUMENTATION_FAILED:)' | head -n 1 || true
+  )"
+
+  if (( adb_status != 0 )) || [[ -z "$test_summary" ]] || [[ -n "$failure_summary" ]]; then
+    echo "FAIL: $label instrumentation returned adb_status=$adb_status."
+    echo "JUnit success summary: ${test_summary:-missing}"
+    echo "JUnit failure marker: ${failure_summary:-none}"
     return 1
   fi
+  echo "PASS: $label — $test_summary"
 }
 
 echo "=== Process recovery: phase 1, prepare persisted active playback ==="
