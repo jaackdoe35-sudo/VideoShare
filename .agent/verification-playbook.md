@@ -121,8 +121,10 @@ Use **FIXED** only when the regression and required surrounding checks pass. Use
 
 ## Current starting point
 
-**Run 491 evidence:** the corrected runner parser works. Both process-death phases passed independently (`OK (1 test)` each): phase 1 selected the provider document, started playback and persisted the checkpoint; phase 2 relaunched after host force-stop and verified recovery. APK installation paths remained stable. The remaining 16-test `PlaybackWorkflowTest` suite ran and exposed two test defects, not process-recovery failures: an unused fixture copy writes into the instrumentation app cache before that directory exists (ENOENT), and the expired-access test incorrectly expects `AlertDialog.getButton(BUTTON_NEGATIVE)` to return null even though Android supplies a hidden standard button view when no negative action is configured.
+**Run 492 evidence:** source verification, unit tests, Android lint, both APK builds, package/manifest/signature verification, and APK upload passed. The custom instrumentation harness completed all three test invocations successfully: process-recovery preparation `OK (1 test)`, process-recovery verification after host force-stop `OK (1 test)`, and the remaining suite `OK (16 tests)`. Thus all 18 instrumentation tests passed in this run.
 
-**Current correction committed/pending verification:** remove the unused duplicate fixture copy (the Java provider streams the bundled APK asset directly) and assert the negative button is `View.GONE`, which verifies that Retry is not visible while respecting AlertDialog's standard layout. Re-run the full suite; do not advance the next acceptance gate until it passes.
+**Run 492 final failure:** after the tests passed, Bash reported `scripts/ci/run-android-emulator-tests.sh: line 140: syntax error near unexpected token '|'`. Inspection found an orphaned pipeline and a duplicate stale copy of the test sequence after the script's final completion message. The test runner's logic and test results are not the failure; the script file has invalid trailing content.
+
+**Current correction committed/pending verification:** remove the orphaned duplicate tail, retaining the first complete implementation. Require `bash -n scripts/ci/run-android-emulator-tests.sh` and a full CI rerun to pass before advancing.
 
 PR #5 remains **OPEN and DRAFT**. Preserve that state.
