@@ -180,7 +180,9 @@ def main() -> int:
             "Media-session tests cover component-targeted media-button and crash-recovery package identities")
     require("PlaybackErrorPolicy.canRetry(" in activity and
             "Choose video" in activity and
-            "PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED" in policy,
+            'const val VIDEO_ACCESS_EXPIRED = "VIDEO_ACCESS_EXPIRED"' in policy and
+            "PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED" in activity and
+            "PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED" in service_source,
             "Expired document access cannot expose an unusable retry action")
     require("PlaybackErrorPolicy.canRetry" in tests and
             "VIDEO_ACCESS_EXPIRED" in tests,

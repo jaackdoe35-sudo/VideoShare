@@ -145,8 +145,23 @@ jobs:
           PERMISSIONS="$("$AAPT2" dump permissions "$APK")"
           printf '%s\n' "$PERMISSIONS"
           ACTUAL="$(printf '%s\n' "$PERMISSIONS" | sed -n "s/.*name='\([^']*\)'.*/\1/p" | sort -u)"
-          EXPECTED="$(printf '%s\n'             'android.permission.FOREGROUND_SERVICE'             'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' | sort)"
-          test "$ACTUAL" = "$EXPECTED"
+          # The merged manifest includes these reviewed, non-dangerous AndroidX/Media3
+          # permissions in addition to the two permissions declared by this app.
+          # Keep this exact allowlist so new permissions still fail the verification.
+          EXPECTED="$(printf '%s\n' \
+            'android.permission.ACCESS_NETWORK_STATE' \
+            'android.permission.FOREGROUND_SERVICE' \
+            'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' \
+            'android.permission.WAKE_LOCK' \
+            'com.videoshare.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' | sort)"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Unexpected merged APK permission set."
+            echo "Expected:"
+            printf '%s\n' "$EXPECTED"
+            echo "Actual:"
+            printf '%s\n' "$ACTUAL"
+            exit 1
+          fi
           sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
 
       - name: Upload emulator reports and diagnostics
