@@ -31,11 +31,24 @@ internal object TestDocumentsPicker {
             Until.findObject(By.desc(ROOT_DRAWER_ACCESSIBILITY_LABEL)),
             PICKER_TIMEOUT_MS
         )
-        assertNotNull(
-            "Android document picker did not expose its roots drawer",
-            rootsButton
-        )
-        requireNotNull(rootsButton).click()
+        if (rootsButton == null) {
+            val hierarchyFile = File(
+                InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+                "picker-roots-drawer-hierarchy.xml"
+            )
+            device.dumpWindowHierarchy(hierarchyFile)
+            val snapshot = if (hierarchyFile.isFile) {
+                hierarchyFile.readText(Charsets.UTF_8)
+            } else {
+                ""
+            }
+            throw AssertionError(
+                "Android document picker did not expose its roots drawer. " +
+                    "Current package=" + device.currentPackageName +
+                    ". Current picker hierarchy:\\n" + snapshot
+            )
+        }
+        rootsButton.click()
 
         assertTrue(
             "Test provider root row did not become stable and clickable",

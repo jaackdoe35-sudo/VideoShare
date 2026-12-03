@@ -125,6 +125,8 @@ Use **FIXED** only when the regression and required surrounding checks pass. Use
 
 **New failure diagnosed in run 487:** `verifyPlaybackRecoveryAfterExternalProcessDeath` could not find the saved URI. Logcat shows the first `gradle connectedDebugAndroidTest` invocation uninstalling `com.videoshare.app` (`deletePackageX`, `pkg removed`) during Gradle cleanup; the second invocation then installed it as a fresh package. This erased app data between phases. The defect is in the CI test harness, not evidence of an application persistence defect.
 
-**Harness correction committed/pending verification:** install the app and test APKs once, execute both test phases and the remaining instrumentation suite via direct `adb shell am instrument` invocations (not separate Gradle connected-test invocations), force-stop the target package from the host between phases, and assert the installed APK paths remain unchanged. Independent local emulator reproduction remains unavailable; CI emulator logs provide the evidence.
+**Run 488 result:** the revised direct-instrumentation harness passed source checks, unit tests, lint and APK builds, but failed during `preparePlayingDocumentForExternalProcessDeath` because UiAutomator could not find the `Show roots` accessibility description within 10 seconds. Logcat confirms `ACTION_OPEN_DOCUMENT` launched DocumentsUI and the test provider root was included in matched roots, but the run did not capture the visible accessibility hierarchy at the failure point. The exact control/selector cause is therefore still unknown.
+
+**Current correction:** add the hierarchy and foreground-package dump to the root-drawer failure itself. Use the next run's actual accessibility tree to choose the correct stable selector/navigation action. Do not increase timeouts or replace the selector speculatively.
 
 At the time this playbook was created, PR #5 was verified **OPEN and DRAFT**. Preserve that state.
