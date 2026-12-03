@@ -903,6 +903,11 @@ class MainActivity : Activity() {
                     // the remote MediaSession has disconnected.
                     handleControllerCommandFailure(activeController, error)
                 }
+            } else if (activityStarted) {
+                // The service can keep playing after its controller disconnects.
+                // Reconnect after clearing the stored URI; restoreScreenFromSavedSelection()
+                // will then see no selection and explicitly pause/clear the service player.
+                connectPlaybackService()
             }
             if (oldUri != null) releasePersistedReadPermission(oldUri)
         }
