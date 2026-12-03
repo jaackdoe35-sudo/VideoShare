@@ -5,12 +5,12 @@ VideoShare is a minimal Android video player intended to be used as the selected
 ## Intended workflow
 
 1. Open VideoShare and choose a local video.
-2. VideoShare prepares the selected file but keeps playback paused behind a completely black, full-screen cover.
-3. Press Home or switch to WhatsApp, leaving VideoShare running in the background.
+2. VideoShare starts a full-screen local preview with no player controls.
+3. When VideoShare leaves the foreground, it pauses the preview, detaches the video surface and arms a pending handoff behind a completely black cover.
 4. Start or join a WhatsApp video call.
 5. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
-6. WhatsApp brings VideoShare to the foreground. VideoShare waits three seconds, then starts the selected video from the beginning.
-7. The black cover is removed only after Media3 reports that the first video frame has rendered.
+6. WhatsApp brings VideoShare to the foreground. VideoShare waits three seconds, then restarts the selected video from the beginning.
+7. The black cover remains visible during the delay and is removed only after Media3 reports that the new first video frame has rendered.
 8. Playback continues full-screen and loops continuously.
 
 **Important Android limitation:** Android does not provide a reliable callback identifying WhatsApp as the app that caused VideoShare to return to the foreground. VideoShare uses the foreground return as the handoff signal you requested. An unrelated return to VideoShare while a pending handoff is armed can therefore also start playback after three seconds.

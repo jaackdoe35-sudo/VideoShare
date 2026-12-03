@@ -7,10 +7,10 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Launch VideoShare with no previously selected video.
 - [ ] Confirm the only app control is **Choose video**.
 - [ ] Select a video from local device storage.
-- [ ] Confirm the display becomes completely black.
-- [ ] Confirm no player controls, title, timer, menu or status text appears.
-- [ ] Confirm playback remains paused behind the black screen while VideoShare is in the background.
-- [ ] Close and reopen VideoShare; confirm the selected video is restored if its URI grant is still valid.
+- [ ] Confirm VideoShare starts a visible full-screen preview with no player controls, title, timer, menu or status text.
+- [ ] Confirm the first rendered frame appears and the display does not remain black during foreground preview.
+- [ ] Switch away from VideoShare; confirm preview playback pauses, the video surface detaches and the black standby cover is restored.
+- [ ] Return through the WhatsApp **Share one app** picker; confirm the selected video is restored if its URI grant is still valid.
 
 ## B. WhatsApp single-app handoff
 

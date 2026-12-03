@@ -162,8 +162,9 @@ def main() -> int:
             "Player controls are disabled")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
             "Black cover is removed after the first rendered frame")
-    require("detachPlayerSurface()" in activity,
-            "Video surface stays detached while the selected video is paused")
+    require("controller?.pause()" in activity and "detachPlayerSurface()" in activity and
+            "override fun onPause()" in activity,
+            "Backgrounding pauses preview playback and restores the black standby cover")
 
     require("class PlaybackService : MediaSessionService()" in service_source,
             "PlaybackService extends MediaSessionService")

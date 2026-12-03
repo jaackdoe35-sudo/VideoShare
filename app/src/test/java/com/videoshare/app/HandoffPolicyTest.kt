@@ -53,12 +53,10 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.isPendingFresh(10_000L, 42, 10_500L, -1))
     }
 
-    @Test fun onlyIdlePreparedVideoArmsHandoff() {
-        assertTrue(HandoffPolicy.shouldArmPendingStart(true, false, false, false))
-        assertFalse(HandoffPolicy.shouldArmPendingStart(false, false, false, false))
-        assertFalse(HandoffPolicy.shouldArmPendingStart(true, true, false, false))
-        assertFalse(HandoffPolicy.shouldArmPendingStart(true, false, true, false))
-        assertFalse(HandoffPolicy.shouldArmPendingStart(true, false, false, true))
+    @Test fun everyPreparedVideoArmsHandoffUnlessPlaybackHasAnError() {
+        assertTrue(HandoffPolicy.shouldArmPendingStart(true, false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(false, false))
+        assertFalse(HandoffPolicy.shouldArmPendingStart(true, true))
     }
 
     @Test fun serviceRecoveryRequiresPlayingStateValidGrantAndNoPendingHandoff() {

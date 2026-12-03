@@ -20,10 +20,8 @@ internal object HandoffPolicy {
 
     fun shouldArmPendingStart(
         videoPrepared: Boolean,
-        playbackStarted: Boolean,
-        startCommandIssued: Boolean,
-        playbackRequested: Boolean
-    ): Boolean = videoPrepared && !playbackStarted && !startCommandIssued && !playbackRequested
+        playbackErrorPresent: Boolean
+    ): Boolean = videoPrepared && !playbackErrorPresent
 
     fun shouldResumeAfterServiceRecovery(
         wasPlaying: Boolean,

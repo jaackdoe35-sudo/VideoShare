@@ -467,10 +467,8 @@ class MainActivity : Activity() {
         val savedError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
         if (HandoffPolicy.shouldArmPendingStart(
                 videoPrepared = videoPrepared,
-                playbackStarted = playbackStarted,
-                startCommandIssued = startCommandIssued,
-                playbackRequested = controller?.playWhenReady == true
-            ) && savedError.isNullOrBlank()) {
+                playbackErrorPresent = !savedError.isNullOrBlank()
+            )) {
             val alreadyPending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             if (!alreadyPending || !isPendingHandoffFresh()) {
                 val bootCount = currentBootCount()
@@ -486,6 +484,23 @@ class MainActivity : Activity() {
             }
         } else if (!savedError.isNullOrBlank()) {
             clearPendingPlaybackStart()
+        }
+
+        // Preview while VideoShare is visible; stop and cover it when leaving
+        // the Activity so the next app-sharing foreground return starts cleanly.
+        if (videoPrepared) {
+            handler.removeCallbacks(playbackStartWatchdog)
+            startCommandIssued = false
+            try {
+                controller?.pause()
+            } catch (error: Exception) {
+                controller?.let { handleControllerCommandFailure(it, error) }
+            }
+            playbackStarted = false
+            preferences.edit()
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .apply()
+            detachPlayerSurface()
         }
         super.onPause()
     }
@@ -896,21 +911,12 @@ class MainActivity : Activity() {
         if (previousUri != null && previousUri != uri) {
             releasePersistedReadPermission(previousUri)
         }
-        controller?.let { activeController ->
-            try {
-                activeController.pause()
-                activeController.setMediaItem(MediaItem.fromUri(uri))
-                activeController.prepare()
-                activeController.pause()
-            } catch (error: Exception) {
-                // A media-session disconnect can race with document selection.
-                // Keep the persisted URI/grant and use the normal reconnect path
-                // instead of crashing the Activity on a controller IPC failure.
-                handleControllerCommandFailure(activeController, error)
-            }
-        }
         choosePanel.visibility = View.GONE
         enterImmersiveMode()
+
+        // Preview the selected file immediately. onPause() restores the black
+        // standby cover and arms the delayed restart when leaving the foreground.
+        retryCurrentVideo()
     }
 
     private fun showChooseScreen(clearStoredSelection: Boolean) {

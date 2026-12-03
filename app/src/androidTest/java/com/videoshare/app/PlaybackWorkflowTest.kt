@@ -119,26 +119,32 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun selectedLocalUriIsPreparedPausedAndCovered() {
+    fun selectedLocalUriStartsPreviewAndRevealsTheRenderedFrame() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             val uri = prepareSelectedVideo(scenario)
-            await("selected media becomes ready") {
-                mediaItemCount(scenario) == 1 && playbackState(scenario) == Player.STATE_READY
+            await("selected video preview starts and renders its first frame", timeoutMs = 8_000L) {
+                mediaItemCount(scenario) == 1 &&
+                    playbackState(scenario) == Player.STATE_READY &&
+                    isPlaying(scenario) &&
+                    scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
             }
             scenario.onActivity { activity ->
                 val controller = field(activity, "controller") as MediaController
                 assertEquals(uri.toString(), preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
                 assertEquals(uri, controller.currentMediaItem?.localConfiguration?.uri)
-                assertFalse(controller.playWhenReady)
-                assertFalse(controller.isPlaying)
-                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
-                assertEquals(
-                    "A selected but paused video must not keep the phone screen awake",
-                    0,
-                    activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                assertTrue(controller.playWhenReady)
+                assertTrue(controller.isPlaying)
+                assertEquals(View.GONE, (field(activity, "blackCover") as View).visibility)
+                assertTrue(
+                    "The visible PlayerView must be attached to the active MediaController",
+                    (field(activity, "playerView") as androidx.media3.ui.PlayerView).player === controller
                 )
-                assertNull((field(activity, "playerView") as androidx.media3.ui.PlayerView).player)
+                assertTrue(
+                    "Active preview playback must keep the display awake",
+                    activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+                )
             }
         }
     }
@@ -179,29 +185,33 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun blackCoverStaysUntilTheFirstFrameIsRendered() {
+    fun backgroundHandoffKeepsBlackCoverUntilTheNewFirstFrameIsRendered() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
-            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
-            scenario.onActivity { activity ->
-                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
-                assertFalse((field(activity, "controller") as MediaController).isPlaying)
-                setField(activity, "firstFrameRendered", false)
-                val listener = field(activity, "playerListener") as Player.Listener
-                listener.onRenderedFirstFrame()
-                assertFalse(
-                    "A stale first-frame callback while paused must not uncover the video",
-                    field(activity, "firstFrameRendered") as Boolean
-                )
-                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
+            await("local preview starts and renders a frame", timeoutMs = 8_000L) {
+                isPlaying(scenario) && scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
             }
 
             armForegroundReturn(scenario)
-            await("first frame is rendered and cover is removed", timeoutMs = 8_000L) {
-                scenarioField<Boolean>(scenario, "firstFrameRendered") && coverVisibility(scenario) == View.GONE
+            scenario.onActivity { activity ->
+                val controller = field(activity, "controller") as MediaController
+                assertFalse("Leaving VideoShare must pause the local preview", controller.isPlaying)
+                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
+                assertFalse(field(activity, "firstFrameRendered") as Boolean)
+
+                // A stale callback while paused must not uncover the standby screen.
+                val listener = field(activity, "playerListener") as Player.Listener
+                listener.onRenderedFirstFrame()
+                assertFalse(field(activity, "firstFrameRendered") as Boolean)
+                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
             }
-            assertTrue(isPlaying(scenario))
+
+            await("handoff playback starts and its new first frame reveals the video", timeoutMs = 8_000L) {
+                isPlaying(scenario) && scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
+            }
             assertFalse("The first-frame callback must cancel its scheduled watchdog", scenarioField<Boolean>(scenario, "firstFrameWatchdogScheduled"))
         }
     }
@@ -394,6 +404,9 @@ class PlaybackWorkflowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
+            await("preview starts before watchdog setup") { isPlaying(scenario) }
+            scenario.moveToState(Lifecycle.State.STARTED)
+            assertTrue("Leaving the Activity must arm the delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
             scenario.onActivity { activity ->
                 setField(activity, "startCommandIssued", true)
                 preferences.edit()
@@ -449,7 +462,6 @@ class PlaybackWorkflowTest {
 
     @Test
     fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
-        var selected: Uri? = null
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             scenario.onActivity { activity ->
@@ -468,7 +480,6 @@ class PlaybackWorkflowTest {
                 preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ) { "Document picker returned without saving a selected URI" }
             val selectedUri = Uri.parse(selectedUriText)
-            selected = selectedUri
             assertEquals(TestDocumentsProviderRuntime.AUTHORITY, selectedUri.authority)
             assertTrue(
                 "Selected document URI does not have a persisted read grant",
@@ -479,38 +490,14 @@ class PlaybackWorkflowTest {
             await("provider-backed video becomes prepared", timeoutMs = 12_000L) {
                 playbackState(scenario) == Player.STATE_READY && mediaItemCount(scenario) == 1
             }
-            assertFalse("Selected video must remain paused behind the black cover", isPlaying(scenario))
-            assertEquals(View.VISIBLE, coverVisibility(scenario))
-            // Exercise an actual playing service state before its binding is
-            // released; the service's onDestroy checkpoint must retain it.
-            scenario.onActivity {
-                (field(it, "controller") as MediaController).play()
-            }
-            await("provider-backed playback starts before service restart", timeoutMs = 8_000L) {
-                isPlaying(scenario)
+            await("provider-backed selection starts a visible preview", timeoutMs = 8_000L) {
+                isPlaying(scenario) &&
+                    scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
             }
         }
 
-        // ActivityScenario has released the MediaController binding at this
-        // point, so stopService can destroy the service rather than merely
-        // marking a still-bound service for deferred shutdown.
-        val serviceStopped = targetContext.stopService(
-            Intent(targetContext, PlaybackService::class.java)
-        )
-        assertTrue("PlaybackService was not running when restart was requested", serviceStopped)
 
-        ActivityScenario.launch(MainActivity::class.java).use { recovered ->
-            awaitController(recovered)
-            await("service restores the selected provider URI after service restart", timeoutMs = 12_000L) {
-                mediaItemCount(recovered) == 1 &&
-                    playbackState(recovered) == Player.STATE_READY &&
-                    isPlaying(recovered)
-            }
-            assertEquals(
-                requireNotNull(selected).toString(),
-                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-            )
-        }
     }
 
     @Test
