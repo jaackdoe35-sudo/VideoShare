@@ -195,6 +195,32 @@ def main() -> int:
             "VIDEO_ACCESS_EXPIRED" in tests,
             "Retry eligibility has executable unit-test coverage")
 
+    audio_policy = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackAudioPolicy.kt").read_text(encoding="utf-8")
+    process_script = (ROOT / "scripts/ci/run-android-emulator-tests.sh").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    require(application.attrib.get(ANDROID + "allowAudioPlaybackCapture") == "true",
+            "Manifest opts in to Android playback capture")
+    require("setUsage(C.USAGE_MEDIA)" in service_source and
+            "setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)" in service_source and
+            "setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)" in service_source,
+            "Playback service configures capturable movie audio")
+    require("PlaybackAudioPolicy.DEFAULT_VOLUME" in service_source and
+            "PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS" in service_source and
+            "DEFAULT_VOLUME = 0.20f" in audio_policy and
+            "HANDLE_AUDIO_FOCUS = false" in audio_policy,
+            "Playback service applies the reviewed audio attenuation policy")
+    require("playbackServiceUsesCapturableReducedVolumeMovieAudio" in workflow_test and
+            "audioPolicyUsesInitialAttenuationAndAvoidsAudioFocusRequests" in tests,
+            "Audio configuration has instrumentation and unit test coverage")
+    require("preparePendingHandoffForExternalProcessDeath" in process_test and
+            "verifyPendingHandoffAfterExternalProcessDeath" in process_test and
+            "preparePendingHandoffForExternalProcessDeath" in process_script and
+            "verifyPendingHandoffAfterExternalProcessDeath" in process_script,
+            "Process-death harness follows the paused pending-handoff contract")
+    require("success() && steps.verify_apk.outcome == 'success'" in workflow and
+            "always() && steps.verify_apk.outcome == 'success'" not in workflow,
+            "Verified APK upload requires whole-job success")
+
     require("START_DELAY_MS = 3_000L" in policy and "MAX_PENDING_AGE_MS" in policy,
             "Foreground handoff uses a three-second delay and expiry bound")
     require("@Test" in tests and tests.count("@Test") >= 6,

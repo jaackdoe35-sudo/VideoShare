@@ -7,6 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandoffPolicyTest {
+    @Test fun audioPolicyUsesInitialAttenuationAndAvoidsAudioFocusRequests() {
+        assertEquals(0.20f, PlaybackAudioPolicy.DEFAULT_VOLUME, 0.0001f)
+        assertFalse(PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS)
+    }
+
     @Test fun startsWithThreeSecondDelayOnForegroundReturn() {
         assertEquals(3_000L, HandoffPolicy.remainingStartDelayMs(10_000L, 10_000L))
     }

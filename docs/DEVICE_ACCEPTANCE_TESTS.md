@@ -25,7 +25,15 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Confirm the recipient sees the same video, not the chooser or another app.
 - [ ] Confirm playback starts from the beginning and loops.
 
-## C. Activity and service resilience
+## C. Audio and recipient verification
+
+- [ ] Confirm the service applies the 20% player-volume cap and the selected video's audio is captured by WhatsApp.
+- [ ] During a two-device call, confirm the recipient hears the video without it overpowering call audio.
+- [ ] Check for echo at both ends with the phone speaker active; repeat with headphones to distinguish acoustic feedback from duplicated digital audio.
+- [ ] Confirm the recipient sees moving video frames, not a black or frozen surface, throughout the share session.
+- [ ] Record device volume, WhatsApp call route, and recipient-side audio/video observations.
+
+## D. Activity and service resilience
 
 - [ ] Rotate the device if rotation is enabled; confirm the Activity reconnects without resetting playback.
 - [ ] Return to WhatsApp and reselect VideoShare; confirm the playback service remains healthy.
@@ -34,7 +42,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] With a test build and controlled conditions, simulate ordinary process death and verify service restart/resume from the saved position.
 - [ ] Confirm a missing/unreadable media URI does not repeatedly auto-resume in a crash loop.
 
-## D. Xiaomi power-management settings
+## E. Xiaomi power-management settings
 
 - [ ] Set VideoShare battery usage to **No restrictions**.
 - [ ] Enable VideoShare Background autostart if the toggle is available.
@@ -44,7 +52,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Run a 60-minute WhatsApp sharing session.
 - [ ] Record black frames, pauses, audio interruption, app restarts, thermal throttling or call disconnection.
 
-## E. Negative and recovery tests
+## F. Negative and recovery tests
 
 - [ ] Confirm a pending handoff expires after 30 minutes and does not cause a stale automatic start.
 - [ ] Confirm a foreground return during an armed pending handoff starts playback only once.

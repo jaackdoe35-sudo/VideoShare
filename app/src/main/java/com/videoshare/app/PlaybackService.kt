@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -43,23 +41,10 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         activeInstanceForTesting = this
 
-        val playbackAudioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
-            .build()
-
-        player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                playbackAudioAttributes,
-                PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS
-            )
-            .build()
-            .apply {
-                volume = PlaybackAudioPolicy.DEFAULT_VOLUME
-                repeatMode = Player.REPEAT_MODE_ONE
-                playWhenReady = false
-            }
+        player = ExoPlayer.Builder(this).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = false
+        }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 persistPlaybackState()

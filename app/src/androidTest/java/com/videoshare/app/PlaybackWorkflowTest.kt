@@ -10,7 +10,9 @@ import android.util.Base64
 import android.view.View
 import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.test.core.app.ActivityScenario
@@ -74,6 +76,26 @@ class PlaybackWorkflowTest {
         File(targetContext.cacheDir, FIXTURE_NAME).delete()
         File(targetContext.cacheDir, MISSING_FIXTURE_NAME).delete()
         File(instrumentation.context.cacheDir, TestDocumentsProviderRuntime.FIXTURE_NAME).delete()
+    }
+
+    @Test
+    fun playbackServiceUsesCapturableReducedVolumeMovieAudio() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            val service = requireNotNull(PlaybackService.activeInstanceForTesting) {
+                "PlaybackService instance was not available"
+            }
+            val player = PlaybackService::class.java
+                .getDeclaredField("player")
+                .apply { isAccessible = true }
+                .get(service) as ExoPlayer
+
+            assertEquals(PlaybackAudioPolicy.DEFAULT_VOLUME, player.volume, 0.0001f)
+            assertEquals(C.USAGE_MEDIA, player.audioAttributes.usage)
+            assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, player.audioAttributes.contentType)
+            assertEquals(C.ALLOW_CAPTURE_BY_ALL, player.audioAttributes.allowedCapturePolicy)
+            assertFalse(PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS)
+        }
     }
 
     @Test
