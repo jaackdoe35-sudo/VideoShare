@@ -4,7 +4,6 @@ import android.graphics.Rect
 import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -13,8 +12,8 @@ import org.junit.Assert.assertTrue
  * Shared DocumentsUI navigation for tests that exercise ACTION_OPEN_DOCUMENT.
  *
  * DocumentsUI can reorder root rows asynchronously while refreshing providers.
- * Never retain a TextView's coordinates across that refresh: resolve the title,
- * walk to its clickable row, and require stable row bounds before clicking.
+ * Never retain a TextView's coordinates across that refresh: resolve the title
+ * repeatedly and click the freshly resolved title only after its bounds settle.
  */
 internal object TestDocumentsPicker {
     private const val TEST_PROVIDER_TITLE = "VideoShare Test Provider"
@@ -73,14 +72,15 @@ internal object TestDocumentsPicker {
             } catch (_: Exception) {
                 null
             }
-            val currentRow = currentTitle?.let(::findClickableAncestor)
             val currentBounds = try {
-                currentRow?.visibleBounds
+                currentTitle?.visibleBounds
             } catch (_: Exception) {
                 null
             }
 
-            if (currentRow != null && currentBounds != null && !currentBounds.isEmpty) {
+            if (currentTitle != null && currentTitle.isEnabled &&
+                currentBounds != null && !currentBounds.isEmpty
+            ) {
                 if (currentBounds == previousBounds) {
                     stableSamples += 1
                 } else {
@@ -96,16 +96,18 @@ internal object TestDocumentsPicker {
                     } catch (_: Exception) {
                         null
                     }
-                    val freshRow = freshTitle?.let(::findClickableAncestor)
                     val freshBounds = try {
-                        freshRow?.visibleBounds
+                        freshTitle?.visibleBounds
                     } catch (_: Exception) {
                         null
                     }
-                    if (freshRow != null && freshRow.isEnabled &&
+                    if (freshTitle != null && freshTitle.isEnabled &&
                         freshBounds != null && freshBounds == currentBounds
                     ) {
-                        freshRow.click()
+                        // UiObject2.click() injects a tap at this fresh node's
+                        // center. DocumentsUI's row handles the tap even when
+                        // the title TextView itself is not marked clickable.
+                        freshTitle.click()
                         return true
                     }
                     previousBounds = null
@@ -122,17 +124,4 @@ internal object TestDocumentsPicker {
         return false
     }
 
-    private fun findClickableAncestor(element: UiObject2): UiObject2? {
-        var current: UiObject2? = element
-        repeat(8) {
-            val candidate = current ?: return null
-            if (candidate.isClickable && candidate.isEnabled) return candidate
-            current = try {
-                candidate.parent
-            } catch (_: Exception) {
-                null
-            }
-        }
-        return null
-    }
 }
