@@ -46,41 +46,7 @@ class PlaybackProcessDeathRecoveryTest {
             }
 
             val device = UiDevice.getInstance(instrumentation)
-            // ACTION_OPEN_DOCUMENT initially opens on Recent. The provider is
-            // available in DocumentsUI's roots drawer, not on that first page.
-            val rootsButton = device.wait(Until.findObject(By.desc("Show roots")), 5_000L)
-            assertTrue("Android document picker did not expose its roots drawer", rootsButton != null)
-            requireNotNull(rootsButton).click()
-
-            val testProviderRoot = device.wait(
-                Until.findObject(By.text("VideoShare Test Provider")),
-                5_000L
-            )
-            assertTrue("Test provider was not listed in the document picker roots", testProviderRoot != null)
-            // DocumentsUI exposes the title as a non-clickable TextView inside
-            // a clickable ListView row. UiObject2.click() performs an
-            // accessibility ACTION_CLICK on that TextView and does not invoke
-            // the row listener, so inject a real tap at the title's visible
-            // center instead.
-            val rootTitleBounds = requireNotNull(testProviderRoot).visibleBounds
-            assertTrue(
-                "Could not tap the test provider root row",
-                device.click(rootTitleBounds.centerX(), rootTitleBounds.centerY())
-            )
-            assertTrue(
-                "Test document was not listed by the provider",
-                device.wait(Until.hasObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)), 8_000L)
-            )
-            // Selecting a row in DocumentsUI enters selection mode; it does
-            // not yet return the URI to ACTION_OPEN_DOCUMENT. Activate the
-            // explicit Open action after the fixture row has been selected.
-            device.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)).click()
-            val openAction = device.wait(Until.findObject(By.text("Open")), 5_000L)
-            assertTrue(
-                "Document picker did not expose the Open action after selecting the fixture",
-                openAction != null
-            )
-            requireNotNull(openAction).click()
+            TestDocumentsPicker.selectVideoFixture(device)
 
             await("picker selection is saved", 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
