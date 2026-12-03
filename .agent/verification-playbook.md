@@ -121,6 +121,8 @@ Use **FIXED** only when the regression and required surrounding checks pass. Use
 
 ## Current starting point
 
-The next action is **Step 2: retrieve and inspect the complete instrumentation diagnostics for CI run 484** (workflow run ID `47035617758`, commit `b8035f3722a59b9fd46c729c593abaeb43b25847`). Do not make another DocumentsUI picker change until those diagnostics establish what failed.
+**Steps 1–4 are now complete for the current investigation.** Baseline and PR state were verified. Runs 484 (`47035617758`) and 485 (`47038168097`) both reproduced the same instrumentation failure. Run 484's emulator report and logcat show the file-row tap completing `ACTION_OPEN_DOCUMENT` through `PickerActionHandler.onFinished(...)`, then returning to `MainActivity`; the helper incorrectly waited for a separate `Open` control after the picker had already closed. The code path in `MainActivity.chooseVideo()` confirms `ACTION_OPEN_DOCUMENT` with persistable read permission flags. Independent local emulator reproduction was not available; reproduction is confirmed by two CI emulator runs.
+
+**Current next action:** verify the state-aware picker completion fix against the targeted process-recovery preparation test, then continue the full unit/lint/instrumentation/APK sequence. Do not claim playback or process-death recovery is verified until both process-death phases and the remaining instrumentation suite pass.
 
 At the time this playbook was created, PR #5 was verified **OPEN and DRAFT**. Preserve that state.

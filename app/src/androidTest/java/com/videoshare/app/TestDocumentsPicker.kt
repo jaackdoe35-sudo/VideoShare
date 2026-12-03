@@ -73,15 +73,54 @@ internal object TestDocumentsPicker {
             clickStableRow(device, TestDocumentsProviderRuntime.FIXTURE_NAME, PICKER_TIMEOUT_MS)
         )
 
-        val openAction = device.wait(
-            Until.findObject(By.text("Open")),
-            5_000L
+        completeDocumentSelection(device)
+    }
+
+    /**
+     * DocumentsUI may complete ACTION_OPEN_DOCUMENT as soon as a file row is
+     * tapped, or it may leave the picker open and expose an explicit Open action.
+     * Accept either real completion path, but never report success until the
+     * target Activity is again the foreground package.
+     */
+    private fun completeDocumentSelection(device: UiDevice) {
+        val targetPackage = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        val deadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MS
+        var openActionClicked = false
+
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (device.currentPackageName == targetPackage) {
+                Log.d(TAG, "DocumentsUI returned the selected document to $targetPackage")
+                return
+            }
+
+            if (!openActionClicked) {
+                val openAction = device.findObject(By.text("Open"))
+                if (openAction != null && openAction.isEnabled) {
+                    Log.d(TAG, "DocumentsUI exposed an explicit Open action; clicking it")
+                    openAction.click()
+                    openActionClicked = true
+                }
+            }
+
+            SystemClock.sleep(100L)
+        }
+
+        val hierarchyFile: File = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "picker-selection-hierarchy.xml"
         )
-        assertNotNull(
-            "Document picker did not expose the Open action after selecting the fixture",
-            openAction
+        device.dumpWindowHierarchy(hierarchyFile)
+        val snapshot: String = if (hierarchyFile.isFile) {
+            hierarchyFile.readText(Charsets.UTF_8)
+        } else {
+            ""
+        }
+        throw AssertionError(
+            "Document picker did not return to " + targetPackage +
+                " after selecting the fixture. Current package=" + device.currentPackageName +
+                ", explicit Open clicked=" + openActionClicked +
+                ". Current picker hierarchy:\n" + snapshot
         )
-        requireNotNull(openAction).click()
     }
 
     private fun clickStableRow(
