@@ -19,7 +19,9 @@ capture_diagnostics_on_failure() {
     } > "$DIAG_DIR/instrumentation-failure.txt"
 
     adb logcat -b all -d -v threadtime > "$DIAG_DIR/logcat-all.txt" 2>&1 || true
-    adb shell dumpsys activity instrumentation > "$DIAG_DIR/instrumentation.txt" 2>&1 || true
+    adb shell pm list instrumentation > "$DIAG_DIR/instrumentation.txt" 2>&1 || true
+    adb shell dumpsys package com.videoshare.app.test > "$DIAG_DIR/test-package.txt" 2>&1 || true
+    adb shell dumpsys package com.videoshare.app > "$DIAG_DIR/app-package.txt" 2>&1 || true
     adb shell dumpsys activity processes > "$DIAG_DIR/activity-processes.txt" 2>&1 || true
     adb shell dumpsys activity services com.videoshare.app > "$DIAG_DIR/app-services.txt" 2>&1 || true
     adb shell dumpsys dropbox --print > "$DIAG_DIR/dropbox.txt" 2>&1 || true
