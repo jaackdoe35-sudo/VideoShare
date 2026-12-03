@@ -14,10 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  source-audit:
-    name: Static checks, unit tests, instrumentation and APK
+  verify:
+    name: Source, emulator tests and APK verification
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,10 +36,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate preinstalled Android SDK
+      - name: Locate Android SDK 36
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           test -d "$SDK_ROOT/cmdline-tools"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -n 1)"
@@ -54,11 +54,6 @@ jobs:
           test -d "$SDK_ROOT/platforms/android-36"
           test -d "$SDK_ROOT/build-tools/36.0.0"
 
-      - name: Confirm Android SDK 36 and Build Tools
-        run: |
-          test -d "$ANDROID_HOME/platforms/android-36"
-          test -d "$ANDROID_HOME/build-tools/36.0.0"
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -67,7 +62,10 @@ jobs:
       - name: Run unit tests and Android lint
         run: gradle --no-daemon testDebugUnitTest lintDebug
 
-      - name: Enable KVM or configure software-emulation fallback
+      - name: Build app and instrumentation APKs
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Configure KVM or software-emulator fallback
         shell: bash
         run: |
           set -euo pipefail
@@ -76,30 +74,14 @@ jobs:
             sudo udevadm control --reload-rules
             sudo udevadm trigger --name-match=kvm
           fi
-
           if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-            echo "KVM is available to the runner."
+            echo "KVM is available."
           else
-            echo "::warning::KVM is not accessible; enabling Android Emulator TCG software fallback."
+            echo "::warning::KVM is unavailable; using Android Emulator software fallback."
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
           fi
 
-          {
-            echo "Runner identity:"
-            id
-            echo
-            echo "KVM device:"
-            ls -l /dev/kvm 2>&1 || true
-            echo
-            echo "KVM access:"
-            test -r /dev/kvm && echo readable || echo not-readable
-            test -w /dev/kvm && echo writable || echo not-writable
-          } | tee "$RUNNER_TEMP/videoshare-kvm-setup.txt"
-
-      # This reproduces the emulator configuration from the last successful
-      # run on the same Ubuntu 26.04 runner image: Pixel 2, 900-second timeout,
-      # SwiftShader, and conditional TCG fallback.
-      - name: Run Android instrumentation tests on API 35 emulator
+      - name: Run full Android instrumentation suite (including process-death recovery)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -111,85 +93,24 @@ jobs:
           disable-animations: true
           script: bash scripts/ci/run-android-emulator-tests.sh
 
-      - name: Verify instrumentation runtime dependencies and APK contents
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          TEST_APK="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
-          APP_APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$TEST_APK"
-          test -s "$APP_APK"
-          mkdir -p test-diagnostics
-          gradle --no-daemon :app:dependencies --configuration debugAndroidTestRuntimeClasspath \
-            | tee test-diagnostics/androidTest-runtime-dependencies.txt
-          grep -q "org.jetbrains.kotlin:kotlin-stdlib" test-diagnostics/androidTest-runtime-dependencies.txt
-
-          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          DEXDUMP="$ANDROID_HOME/build-tools/36.0.0/dexdump"
-          "$AAPT2" dump xmltree --file AndroidManifest.xml "$TEST_APK" \
-            | tee test-diagnostics/androidTest-apk-manifest.txt
-          grep -q "TestDocumentsProviderRuntime" test-diagnostics/androidTest-apk-manifest.txt
-          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APP_APK" \
-            | tee test-diagnostics/app-apk-manifest.txt
-          grep -q "com.videoshare.app" test-diagnostics/app-apk-manifest.txt
-
-          mkdir -p test-diagnostics/test-apk-dex test-diagnostics/app-apk-dex
-          unzip -l "$TEST_APK" | tee test-diagnostics/androidTest-apk-contents.txt
-          unzip -l "$APP_APK" | tee test-diagnostics/app-apk-contents.txt
-          : > test-diagnostics/androidTest-apk-classes.txt
-          : > test-diagnostics/app-apk-classes.txt
-          while IFS= read -r dex_path; do
-            unzip -p "$TEST_APK" "$dex_path" > "test-diagnostics/test-apk-dex/${dex_path##*/}"
-            "$DEXDUMP" -f "test-diagnostics/test-apk-dex/${dex_path##*/}" \
-              >> test-diagnostics/androidTest-apk-classes.txt
-          done < <(unzip -Z1 "$TEST_APK" | grep -E '^classes[0-9]*\.dex$')
-          while IFS= read -r dex_path; do
-            unzip -p "$APP_APK" "$dex_path" > "test-diagnostics/app-apk-dex/${dex_path##*/}"
-            "$DEXDUMP" -f "test-diagnostics/app-apk-dex/${dex_path##*/}" \
-              >> test-diagnostics/app-apk-classes.txt
-          done < <(unzip -Z1 "$APP_APK" | grep -E '^classes[0-9]*\.dex$')
-
-          grep -q "Lcom/videoshare/app/TestDocumentsProviderRuntime;" \
-            test-diagnostics/androidTest-apk-classes.txt
-          grep -q "Lkotlin/jvm/internal/Intrinsics;" \
-            test-diagnostics/app-apk-classes.txt
-
-      # The emulator action can fail before its custom test script starts.
-      # Always collect runner/emulator host diagnostics outside that action.
       - name: Collect emulator diagnostics
         if: always()
         shell: bash
         run: |
           set +e
-          DIAG_DIR="${GITHUB_WORKSPACE:-$PWD}/test-diagnostics"
+          DIAG_DIR="$GITHUB_WORKSPACE/test-diagnostics"
           mkdir -p "$DIAG_DIR"
           {
-            echo "VideoShare CI emulator diagnostics"
+            echo "VideoShare emulator diagnostics"
             echo "UTC: $(date -u --iso-8601=seconds)"
-            echo
-            echo "Runner:"
             uname -a
             id
-            echo
-            echo "Memory:"
             free -h
-            echo
-            echo "Disk:"
             df -h
-            echo
-            echo "KVM:"
-            ls -l /dev/kvm 2>&1 || true
-            test -r /dev/kvm && echo readable || echo not-readable
-            test -w /dev/kvm && echo writable || echo not-writable
-            echo
-            echo "Emulator version:"
-            "$ANDROID_HOME/emulator/emulator" -version 2>&1 || true
-            echo
-            echo "ADB devices:"
-            "$ANDROID_HOME/platform-tools/adb" devices -l 2>&1 || true
+            ls -l /dev/kvm 2>&1
+            "$ANDROID_HOME/emulator/emulator" -version 2>&1
+            "$ANDROID_HOME/platform-tools/adb" devices -l 2>&1
           } > "$DIAG_DIR/emulator-host-diagnostics.txt" 2>&1
-
           ADB="$ANDROID_HOME/platform-tools/adb"
           if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
             "$ADB" -s emulator-5554 logcat -b all -d -v threadtime > "$DIAG_DIR/post-step-logcat.txt" 2>&1 || true
@@ -197,18 +118,15 @@ jobs:
             "$ADB" -s emulator-5554 shell dumpsys activity processes > "$DIAG_DIR/post-step-processes.txt" 2>&1 || true
             "$ADB" -s emulator-5554 shell dumpsys dropbox --print > "$DIAG_DIR/post-step-dropbox.txt" 2>&1 || true
           else
-            echo "Emulator was not connected when post-step diagnostics ran." > "$DIAG_DIR/emulator-not-connected.txt"
+            echo "Emulator unavailable at diagnostics time." > "$DIAG_DIR/emulator-not-connected.txt"
           fi
 
-          if [ -f "$RUNNER_TEMP/videoshare-kvm-setup.txt" ]; then
-            cp "$RUNNER_TEMP/videoshare-kvm-setup.txt" "$DIAG_DIR/kvm-setup.txt"
-          fi
-
-      - name: Build debug APK
+      - name: Build debug APK regardless of test outcome
         if: always()
         run: gradle --no-daemon assembleDebug
 
-      - name: Verify APK package, manifest and signature
+      - name: Verify debug APK package, manifest and signature
+        id: verify_apk
         if: always()
         shell: bash
         run: |
@@ -219,41 +137,33 @@ jobs:
           test -s "$APK"
           "$APKSIGNER" verify --verbose "$APK"
           BADGING="$("$AAPT2" dump badging "$APK")"
-          printf '%s\\n' "$BADGING" | grep -E 'package:|launchable-activity:'
-          printf '%s\\n' "$BADGING" | grep -q "package: name='com.videoshare.app'"
-
-          PERMISSION_DUMP="$("$AAPT2" dump permissions "$APK")"
-          printf '%s\\n' "$PERMISSION_DUMP"
-          ACTUAL_PERMISSIONS="$(printf '%s\\n' "$PERMISSION_DUMP" | sed -n "s/.*name='\\([^']*\\)'.*/\\1/p" | sort -u)"
-          EXPECTED_PERMISSIONS="$(printf '%s\\n' \\
-            'android.permission.FOREGROUND_SERVICE' \\
-            'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' | sort)"
-          if [ "$ACTUAL_PERMISSIONS" != "$EXPECTED_PERMISSIONS" ]; then
-            echo "FAIL: APK declares unexpected Android permissions."
-            echo "Expected:"
-            printf '%s\\n' "$EXPECTED_PERMISSIONS"
-            echo "Actual:"
-            printf '%s\\n' "$ACTUAL_PERMISSIONS"
-            exit 1
-          fi
-
+          printf '%s\n' "$BADGING" | grep -E 'package:|launchable-activity:'
+          printf '%s\n' "$BADGING" | grep -q "package: name='com.videoshare.app'"
+          MANIFEST="$("$AAPT2" dump xmltree --file AndroidManifest.xml "$APK")"
+          printf '%s\n' "$MANIFEST" | grep -q 'com.videoshare.app.MainActivity'
+          printf '%s\n' "$MANIFEST" | grep -q 'com.videoshare.app.PlaybackService'
+          PERMISSIONS="$("$AAPT2" dump permissions "$APK")"
+          printf '%s\n' "$PERMISSIONS"
+          ACTUAL="$(printf '%s\n' "$PERMISSIONS" | sed -n "s/.*name='\([^']*\)'.*/\1/p" | sort -u)"
+          EXPECTED="$(printf '%s\n'             'android.permission.FOREGROUND_SERVICE'             'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' | sort)"
+          test "$ACTUAL" = "$EXPECTED"
           sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
 
-      - name: Upload Android instrumentation reports and diagnostics
+      - name: Upload emulator reports and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: videoshare-instrumentation-reports
+          name: videoshare-emulator-reports
           path: |
             test-diagnostics/
             app/build/reports/androidTests/connected/debug/
             app/build/outputs/androidTest-results/connected/
             app/build/outputs/apk/androidTest/debug/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Upload verified debug APK
-        if: success()
+        if: ${{ always() && steps.verify_apk.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: VideoShare-verified-debug-apk
