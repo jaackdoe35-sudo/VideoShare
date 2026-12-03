@@ -80,6 +80,7 @@ def main() -> int:
     service_source = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackService.kt").read_text(encoding="utf-8")
     policy = (ROOT / "app/src/main/java/com/videoshare/app/HandoffPolicy.kt").read_text(encoding="utf-8")
     tests = (ROOT / "app/src/test/java/com/videoshare/app/HandoffPolicyTest.kt").read_text(encoding="utf-8")
+    session_tests = (ROOT / "app/src/test/java/com/videoshare/app/SessionAccessPolicyTest.kt").read_text(encoding="utf-8")
 
     # The picker instrumentation test must use the same Java provider that
     # is registered in the androidTest manifest. This catches stale class
@@ -167,10 +168,23 @@ def main() -> int:
     require("KEY_POSITION_MS" in service_source and "KEY_WAS_PLAYING" in service_source,
             "Playback position and play state are persisted")
     require("SessionAccessPolicy.isAllowed(" in service_source and
+            "applicationContext.packageName" in service_source and
+            "packageName == servicePackageName" in service_source and
             "MEDIA_BUTTON_FALLBACK_TYPE = \"android.intent.action.MEDIA_BUTTON\"" in service_source and
             "CRASH_RECOVERY_FALLBACK_TYPE = \"androidx.media3.session.sticky.crash\"" in service_source and
             "controllerInfo.connectionHints.getString(" in service_source,
-            "Only trusted controllers and Media3's exact media-button/crash-recovery fallbacks can obtain the session")
+            "Only trusted controllers and exact package-scoped Media3 fallback requests can obtain the session")
+    require('"com.videoshare.app"' in session_tests and
+            '"android.intent.action.MEDIA_BUTTON"' in session_tests and
+            '"androidx.media3.session.sticky.crash"' in session_tests,
+            "Media-session tests cover component-targeted media-button and crash-recovery package identities")
+    require("PlaybackErrorPolicy.canRetry(" in activity and
+            "Choose video" in activity and
+            "PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED" in policy,
+            "Expired document access cannot expose an unusable retry action")
+    require("PlaybackErrorPolicy.canRetry" in tests and
+            "VIDEO_ACCESS_EXPIRED" in tests,
+            "Retry eligibility has executable unit-test coverage")
 
     require("START_DELAY_MS = 3_000L" in policy and "MAX_PENDING_AGE_MS" in policy,
             "Foreground handoff uses a three-second delay and expiry bound")

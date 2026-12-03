@@ -127,10 +127,12 @@ class PlaybackService : MediaSessionService() {
         val controllerInfoType = controllerInfo.connectionHints.getString(
             MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
         )
+        val servicePackageName = applicationContext.packageName
         if (!SessionAccessPolicy.isAllowed(
                 controllerInfo.isTrusted,
                 controllerInfo.packageName,
-                controllerInfoType
+                controllerInfoType,
+                servicePackageName
             )
         ) return null
 
@@ -166,7 +168,7 @@ class PlaybackService : MediaSessionService() {
                 .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
                 .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
                 .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
-                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED")
+                .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED)
                 .apply()
             resumeAfterServiceRecovery = false
             return
@@ -259,8 +261,16 @@ internal object SessionAccessPolicy {
     private const val MEDIA_BUTTON_FALLBACK_TYPE = "android.intent.action.MEDIA_BUTTON"
     private const val CRASH_RECOVERY_FALLBACK_TYPE = "androidx.media3.session.sticky.crash"
 
-    fun isMediaButtonFallback(packageName: String, controllerInfoType: String?): Boolean =
-        packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == MEDIA_BUTTON_FALLBACK_TYPE
+    /**
+     * Media3's component-targeted media-button placeholder reports the package
+     * of the targeted service component (this app), not FALLBACK_PACKAGE_NAME.
+     */
+    fun isMediaButtonFallback(
+        packageName: String,
+        servicePackageName: String,
+        controllerInfoType: String?
+    ): Boolean = packageName == servicePackageName &&
+        controllerInfoType == MEDIA_BUTTON_FALLBACK_TYPE
 
     fun isCrashRecoveryFallback(packageName: String, controllerInfoType: String?): Boolean =
         packageName == FALLBACK_PACKAGE_NAME && controllerInfoType == CRASH_RECOVERY_FALLBACK_TYPE
@@ -268,9 +278,10 @@ internal object SessionAccessPolicy {
     fun isAllowed(
         isTrusted: Boolean,
         packageName: String,
-        controllerInfoType: String?
+        controllerInfoType: String?,
+        servicePackageName: String
     ): Boolean = isTrusted ||
-        isMediaButtonFallback(packageName, controllerInfoType) ||
+        isMediaButtonFallback(packageName, servicePackageName, controllerInfoType) ||
         isCrashRecoveryFallback(packageName, controllerInfoType)
 }
 

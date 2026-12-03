@@ -58,3 +58,16 @@ internal object HandoffPolicy {
     fun shouldPersistPlayerState(selectedUri: String?, currentItemUri: String?): Boolean =
         !selectedUri.isNullOrBlank() && selectedUri == currentItemUri
 }
+
+/** Prevents retry when the selected document or its persisted read grant is unavailable. */
+internal object PlaybackErrorPolicy {
+    const val VIDEO_ACCESS_EXPIRED = "VIDEO_ACCESS_EXPIRED"
+
+    fun canRetry(
+        detail: String,
+        hasSelectedUri: Boolean,
+        hasPersistedReadPermission: Boolean
+    ): Boolean = detail != VIDEO_ACCESS_EXPIRED &&
+        hasSelectedUri &&
+        hasPersistedReadPermission
+}

@@ -96,6 +96,15 @@ class PlaybackWorkflowTest {
                 val dialog = field(activity, "playbackErrorDialog") as AlertDialog
                 assertTrue(dialog.isShowing)
                 assertEquals(
+                    "Expired access must offer file reselection rather than a dead Retry action",
+                    "Choose video",
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).text.toString()
+                )
+                assertNull(
+                    "Expired access must not expose a Retry button",
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                )
+                assertEquals(
                     "VIDEO_ACCESS_EXPIRED",
                     preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
                 )

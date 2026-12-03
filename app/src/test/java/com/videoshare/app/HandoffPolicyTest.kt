@@ -95,4 +95,24 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.shouldPersistPlayerState(selected, previous))
         assertTrue(HandoffPolicy.shouldPersistPlayerState(selected, selected))
     }
+
+    @Test fun allowsRetryWhenTheSelectedDocumentGrantIsStillValid() {
+        assertTrue(PlaybackErrorPolicy.canRetry("DECODER_ERROR", true, true))
+    }
+
+    @Test fun rejectsRetryWhenDocumentAccessHasExpired() {
+        assertFalse(
+            PlaybackErrorPolicy.canRetry(
+                PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED,
+                hasSelectedUri = true,
+                hasPersistedReadPermission = true
+            )
+        )
+    }
+
+    @Test fun rejectsRetryWhenSelectionOrPersistedGrantIsMissing() {
+        assertFalse(PlaybackErrorPolicy.canRetry("DECODER_ERROR", false, true))
+        assertFalse(PlaybackErrorPolicy.canRetry("DECODER_ERROR", true, false))
+    }
+
 }

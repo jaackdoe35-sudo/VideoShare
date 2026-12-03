@@ -613,18 +613,45 @@ class MainActivity : Activity() {
         if (!activityResumed || isFinishing || playbackErrorDialog?.isShowing == true) return
         setScreenAwake(false)
         blackCover.visibility = View.VISIBLE
-        playbackErrorDialog = AlertDialog.Builder(this)
-            .setTitle("Unable to play this video")
-            .setMessage("VideoShare could not read or decode the selected file. Retry or choose another video. Error: " + detail)
-            .setPositiveButton("Retry") { _, _ -> retryCurrentVideo() }
-            .setNegativeButton("Choose another video") { _, _ ->
+
+        val uri = selectedUri
+        val retryAvailable = PlaybackErrorPolicy.canRetry(
+            detail = detail,
+            hasSelectedUri = uri != null,
+            hasPersistedReadPermission = uri?.let(::hasPersistedReadPermission) == true
+        )
+        val accessExpired = detail == PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (accessExpired) "Video access expired" else "Unable to play this video")
+            .setMessage(
+                if (accessExpired) {
+                    "VideoShare no longer has permission to read the selected file. Select the file again to grant access."
+                } else {
+                    "VideoShare could not read or decode the selected file. Error: " + detail
+                }
+            )
+
+        if (retryAvailable) {
+            builder
+                .setPositiveButton("Retry") { _, _ -> retryCurrentVideo() }
+                .setNegativeButton("Choose another video") { _, _ ->
+                    showChooseScreen(clearStoredSelection = true)
+                }
+        } else {
+            builder.setPositiveButton("Choose video") { _, _ ->
                 showChooseScreen(clearStoredSelection = true)
+                chooseVideo()
             }
-            .create().also { it.show() }
+        }
+
+        playbackErrorDialog = builder.create().also { it.show() }
     }
 
     private fun retryCurrentVideo() {
-        val uri = selectedUri ?: return
+        val uri = selectedUri ?: run {
+            showChooseScreen(clearStoredSelection = true)
+            return
+        }
         connectionErrorDetail = null
         connectionErrorDialog?.dismiss()
         connectionErrorDialog = null
@@ -826,7 +853,7 @@ class MainActivity : Activity() {
             .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
             .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
             .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
-            .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "VIDEO_ACCESS_EXPIRED").apply()
+            .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, PlaybackErrorPolicy.VIDEO_ACCESS_EXPIRED).apply()
     }
 
     private fun showSelectionAccessError() {
