@@ -277,12 +277,15 @@ class PlaybackWorkflowTest {
             assertEquals(1, mediaItemCount(scenario))
             assertTrue(isPlaying(scenario))
 
+            val staleListener = requireNotNull(oldPlayerListener) {
+                "The original controller listener was not captured before session replacement"
+            }
             scenario.onActivity { activity ->
                 val cover = field(activity, "blackCover") as View
                 cover.visibility = View.VISIBLE
                 setField(activity, "firstFrameRendered", false)
-                oldPlayerListener!!.onRenderedFirstFrame()
-                oldPlayerListener!!.onIsPlayingChanged(false)
+                staleListener.onRenderedFirstFrame()
+                staleListener.onIsPlayingChanged(false)
                 assertEquals(
                     "A callback from a replaced controller must not uncover the active video",
                     View.VISIBLE,
@@ -456,10 +459,12 @@ class PlaybackWorkflowTest {
             await("picker returns a selected document URI", timeoutMs = 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
             }
-            selected = Uri.parse(
-                requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null))
-            )
-            assertEquals(TestDocumentsProviderRuntime.AUTHORITY, selected!!.authority)
+            val selectedUriText = requireNotNull(
+                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+            ) { "Document picker returned without saving a selected URI" }
+            val selectedUri = Uri.parse(selectedUriText)
+            selected = selectedUri
+            assertEquals(TestDocumentsProviderRuntime.AUTHORITY, selectedUri.authority)
             assertTrue(
                 "Selected document URI does not have a persisted read grant",
                 targetContext.contentResolver.persistedUriPermissions.any {
