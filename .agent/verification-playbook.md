@@ -121,12 +121,8 @@ Use **FIXED** only when the regression and required surrounding checks pass. Use
 
 ## Current starting point
 
-**Verified in run 487:** the immersive-confirmation correction allowed `preparePlayingDocumentForExternalProcessDeath` to complete, including provider fixture selection, persisted read-grant checks, media preparation, actual playback and playback-checkpoint persistence.
+**Run 491 evidence:** the corrected runner parser works. Both process-death phases passed independently (`OK (1 test)` each): phase 1 selected the provider document, started playback and persisted the checkpoint; phase 2 relaunched after host force-stop and verified recovery. APK installation paths remained stable. The remaining 16-test `PlaybackWorkflowTest` suite ran and exposed two test defects, not process-recovery failures: an unused fixture copy writes into the instrumentation app cache before that directory exists (ENOENT), and the expired-access test incorrectly expects `AlertDialog.getButton(BUTTON_NEGATIVE)` to return null even though Android supplies a hidden standard button view when no negative action is configured.
 
-**New failure diagnosed in run 487:** `verifyPlaybackRecoveryAfterExternalProcessDeath` could not find the saved URI. Logcat shows the first `gradle connectedDebugAndroidTest` invocation uninstalling `com.videoshare.app` (`deletePackageX`, `pkg removed`) during Gradle cleanup; the second invocation then installed it as a fresh package. This erased app data between phases. The defect is in the CI test harness, not evidence of an application persistence defect.
+**Current correction committed/pending verification:** remove the unused duplicate fixture copy (the Java provider streams the bundled APK asset directly) and assert the negative button is `View.GONE`, which verifies that Retry is not visible while respecting AlertDialog's standard layout. Re-run the full suite; do not advance the next acceptance gate until it passes.
 
-**Run 489 result:** the direct-instrumentation process-preparation test completed successfully. The raw runner output shows `OK (1 test)`, including the DocumentsUI provider selection, playback start and durable checkpoint assertions. The workflow still reported failure because the shell harness incorrectly required `INSTRUMENTATION_CODE=0`; Android's successful ActivityManager instrumentation completion result is `-1` (`Activity.RESULT_OK`). The earlier suspected root-drawer selector failure was not reproduced in run 489; the helper navigated through the provider and fixture successfully.
-
-**Correction committed/pending verification:** the harness now validates the JUnit `OK (N test[s])` summary, rejects explicit JUnit failure markers, and requires a successful adb shell exit. It no longer treats Android's `INSTRUMENTATION_CODE=-1` as a failed test. Continue with the process-death second phase and remaining instrumentation suite only after this corrected runner gate passes.
-
-At the time this playbook was created, PR #5 was verified **OPEN and DRAFT**. Preserve that state.
+PR #5 remains **OPEN and DRAFT**. Preserve that state.

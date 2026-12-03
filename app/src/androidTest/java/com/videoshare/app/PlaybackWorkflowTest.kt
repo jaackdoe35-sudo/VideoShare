@@ -100,9 +100,10 @@ class PlaybackWorkflowTest {
                     "Choose video",
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).text.toString()
                 )
-                assertNull(
-                    "Expired access must not expose a Retry button",
-                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                assertEquals(
+                    "Expired access must not expose a visible Retry button",
+                    View.GONE,
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).visibility
                 )
                 assertEquals(
                     "VIDEO_ACCESS_EXPIRED",
@@ -449,11 +450,6 @@ class PlaybackWorkflowTest {
     @Test
     fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
         var selected: Uri? = null
-        val fixture = File(instrumentation.context.cacheDir, TestDocumentsProviderRuntime.FIXTURE_NAME)
-        val encoded = instrumentation.context.assets.open(FIXTURE_ASSET)
-            .bufferedReader(Charsets.US_ASCII).use { it.readText() }
-        fixture.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
-
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             scenario.onActivity { activity ->
