@@ -131,17 +131,26 @@ public final class TestDocumentsProviderRuntime extends DocumentsProvider {
         final ParcelFileDescriptor readEnd = pipe[0];
         final ParcelFileDescriptor writeEnd = pipe[1];
         Thread writer = new Thread(() -> {
-            try (OutputStream output =
-                         new ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)) {
+            try {
+                OutputStream output =
+                        new ParcelFileDescriptor.AutoCloseOutputStream(writeEnd);
                 output.write(fixtureBytes());
                 output.flush();
+                output.close();
             } catch (Exception error) {
+                // Signal the read side that fixture streaming failed. Do this
+                // before closing the descriptor so consumers receive a pipe
+                // error instead of a misleading successful end-of-file.
                 try {
                     String message = error.getMessage();
                     writeEnd.closeWithError(
                             message != null ? message : "Unable to stream the bundled test fixture");
-                } catch (IOException ignored) {
-                    // The pipe may already be closed.
+                } catch (IOException alreadyClosed) {
+                    try {
+                        writeEnd.close();
+                    } catch (IOException ignored) {
+                        // The peer may already have closed the pipe.
+                    }
                 }
             }
         }, "VideoShareTestFixture");
