@@ -5,6 +5,8 @@ import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 
@@ -41,9 +43,16 @@ internal object TestDocumentsPicker {
             PICKER_TIMEOUT_MS
         )
         if (fixture == null) {
-            val hierarchy = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "picker-hierarchy.xml")
-            device.dumpWindowHierarchy(hierarchy)
-            val snapshot = hierarchy.takeIf { it.exists() }?.let { String(it.readBytes(), Charsets.UTF_8) }.orEmpty()
+            val hierarchyFile: File = File(
+                InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+                "picker-hierarchy.xml"
+            )
+            device.dumpWindowHierarchy(hierarchyFile)
+            val snapshot: String = if (hierarchyFile.isFile) {
+                hierarchyFile.readText(Charsets.UTF_8)
+            } else {
+                ""
+            }
             throw AssertionError(
                 "Test document was not listed after opening VideoShare Test Provider. " +
                     "Current picker hierarchy:\n" + snapshot
