@@ -115,7 +115,7 @@ run_instrumentation() {
 }
 echo "=== Process recovery: phase 1, prepare persisted active playback ==="
 run_instrumentation "process-recovery-prepare" \
-  -e class "${PROCESS_TEST_CLASS}#preparePlayingDocumentForExternalProcessDeath"
+  -e class "${PROCESS_TEST_CLASS}#preparePendingHandoffForExternalProcessDeath"
 assert_installations_preserved
 
 echo "=== Process recovery: terminate only the target app process from CI host ==="
@@ -129,7 +129,7 @@ assert_installations_preserved
 
 echo "=== Process recovery: phase 2, relaunch and verify persisted state ==="
 run_instrumentation "process-recovery-verify" \
-  -e class "${PROCESS_TEST_CLASS}#verifyPlaybackRecoveryAfterExternalProcessDeath"
+  -e class "${PROCESS_TEST_CLASS}#verifyPendingHandoffAfterExternalProcessDeath"
 assert_installations_preserved
 
 echo "=== Remaining Android instrumentation suite ==="
