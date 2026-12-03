@@ -114,7 +114,10 @@ internal object TestDocumentsPicker {
                                 "Clicking row for '$text' through clickable ancestor " +
                                     "resource=${clickableRow.resourceName}, class=${clickableRow.className}"
                             )
-                            clickableRow.click()
+                            assertTrue(
+                                "DocumentsUI rejected the click action for '$text'",
+                                clickableRow.click()
+                            )
                             return true
                         }
                         previousBounds = null
