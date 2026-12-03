@@ -2,8 +2,11 @@ package com.videoshare.app
 
 import android.graphics.Rect
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -21,6 +24,7 @@ internal object TestDocumentsPicker {
     private const val TEST_PROVIDER_TITLE = "VideoShare Test Provider"
     private const val ROOT_DRAWER_ACCESSIBILITY_LABEL = "Show roots"
     private const val PICKER_TIMEOUT_MS = 10_000L
+    private const val TAG = "VideoSharePickerTest"
 
     fun selectVideoFixture(device: UiDevice) {
         val rootsButton = device.wait(
@@ -100,10 +104,17 @@ internal object TestDocumentsPicker {
                     if (stableSamples >= 2) {
                         val freshTitle = device.findObject(By.text(text))
                         val freshBounds = freshTitle?.visibleBounds
+                        val clickableRow = freshTitle?.let(::findClickableAncestor)
                         if (freshTitle != null && freshTitle.isEnabled &&
-                            freshBounds != null && freshBounds == currentBounds
+                            freshBounds != null && freshBounds == currentBounds &&
+                            clickableRow != null && clickableRow.isEnabled
                         ) {
-                            freshTitle.click()
+                            Log.d(
+                                TAG,
+                                "Clicking row for '$text' through clickable ancestor " +
+                                    "resource=${clickableRow.resourceName}, class=${clickableRow.className}"
+                            )
+                            clickableRow.click()
                             return true
                         }
                         previousBounds = null
@@ -113,10 +124,11 @@ internal object TestDocumentsPicker {
                     previousBounds = null
                     stableSamples = 0
                 }
-            } catch (_: Exception) {
-                // DocumentsUI may replace nodes while refreshing provider roots.
-                // Retry with a new hierarchy snapshot instead of failing on a
-                // transient StaleObjectException.
+            } catch (error: StaleObjectException) {
+                // DocumentsUI may replace an accessibility node while updating
+                // its provider roots. Only this documented stale-node condition
+                // is recoverable; unexpected failures must fail the test.
+                Log.w(TAG, "DocumentsUI replaced the '$text' node before it could be clicked", error)
                 previousBounds = null
                 stableSamples = 0
             }
@@ -125,5 +137,16 @@ internal object TestDocumentsPicker {
         }
 
         return false
+    }
+
+    private fun findClickableAncestor(node: UiObject2): UiObject2? {
+        var candidate: UiObject2? = node
+        while (candidate != null) {
+            if (candidate.isClickable && candidate.isEnabled) {
+                return candidate
+            }
+            candidate = candidate.parent
+        }
+        return null
     }
 }
