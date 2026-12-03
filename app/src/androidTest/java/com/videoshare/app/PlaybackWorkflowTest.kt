@@ -453,38 +453,7 @@ class PlaybackWorkflowTest {
             }
 
             val device = UiDevice.getInstance(instrumentation)
-            // ACTION_OPEN_DOCUMENT initially opens on Recent. Open the roots
-            // drawer before selecting the test provider.
-            val rootsButton = device.wait(Until.findObject(By.desc("Show roots")), 5_000L)
-            assertTrue("Android document picker did not expose its roots drawer", rootsButton != null)
-            requireNotNull(rootsButton).click()
-
-            val testProviderRoot = device.wait(
-                Until.findObject(By.text("VideoShare Test Provider")),
-                5_000L
-            )
-            assertTrue("Test provider was not listed in the document picker roots", testProviderRoot != null)
-            // DocumentsUI exposes the title as a non-clickable TextView inside
-            // a clickable ListView row. UiObject2.click() targets the TextView,
-            // so inject a real tap to dispatch the row's item-click listener.
-            val rootTitleBounds = requireNotNull(testProviderRoot).visibleBounds
-            assertTrue(
-                "Could not tap the test provider root row",
-                device.click(rootTitleBounds.centerX(), rootTitleBounds.centerY())
-            )
-            assertTrue(
-                "Test document was not listed by the provider",
-                device.wait(Until.hasObject(By.text(TestDocumentsProvider.FIXTURE_NAME)), 8_000L)
-            )
-            // Selecting the row enters DocumentsUI selection mode; the
-            // picker returns a URI only after its explicit Open action.
-            device.findObject(By.text(TestDocumentsProvider.FIXTURE_NAME)).click()
-            val openAction = device.wait(Until.findObject(By.text("Open")), 5_000L)
-            assertTrue(
-                "Document picker did not expose the Open action after selecting the fixture",
-                openAction != null
-            )
-            requireNotNull(openAction).click()
+            TestDocumentsPicker.selectVideoFixture(device)
 
             await("picker returns a selected document URI", timeoutMs = 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
