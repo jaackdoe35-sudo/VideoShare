@@ -166,6 +166,11 @@ class PlaybackWorkflowTest {
                     "The visible PlayerView must be attached to the active MediaController",
                     (field(activity, "playerView") as androidx.media3.ui.PlayerView).player === controller
                 )
+                assertEquals(
+                    "Video must scale to fill the full-screen player viewport while preserving aspect ratio",
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                    (field(activity, "playerView") as androidx.media3.ui.PlayerView).resizeMode
+                )
                 assertTrue(
                     "Active preview playback must keep the display awake",
                     activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
