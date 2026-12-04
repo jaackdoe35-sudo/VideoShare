@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - ai-runtime-verified
   pull_request:
     branches:
       - main
@@ -32,17 +31,6 @@ jobs:
       - name: Install Android SDK 36
         run: |
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Normalize Kotlin source
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('app/src/main/java/com/videoshare/app/MainActivity.kt')
-          s = p.read_text()
-          s = s.replace('root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(playerView)')
-          s = s.replace('root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(controls)')
-          p.write_text(s)
-          PY
 
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug

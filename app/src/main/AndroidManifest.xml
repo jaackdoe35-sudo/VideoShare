@@ -8,7 +8,7 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <activity
-            android:name=".FrontendActivity"
+            android:name=".MainActivity"
             android:label="VideoShare"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true">
@@ -17,14 +17,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".StudioActivity"
-            android:label="VideoShare Studio"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:exported="false" />
-        <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:exported="false" />
     </application>
 </manifest>
