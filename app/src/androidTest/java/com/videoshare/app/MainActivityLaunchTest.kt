@@ -2,6 +2,8 @@ package com.videoshare.app
 
 import androidx.test.core.app.ActivityScenario
 import android.view.WindowManager
+import android.os.Build
+import android.view.WindowInsets
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -29,6 +31,14 @@ class MainActivityLaunchTest {
                     activity.requestedOrientation
                 )
                 assertNotNull(activity.window.decorView.rootView)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    assertFalse(
+                        "Empty chooser should reserve space for visible system bars",
+                        activity.window.decorView.rootWindowInsets
+                            ?.getInsets(WindowInsets.Type.systemBars())?.let { it.top == 0 || it.bottom == 0 }
+                            ?: true
+                    )
+                }
                 assertEquals(
                     "The empty chooser must not keep the phone screen awake",
                     0,
