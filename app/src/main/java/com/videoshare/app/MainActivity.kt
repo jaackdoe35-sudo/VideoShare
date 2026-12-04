@@ -313,17 +313,14 @@ class MainActivity : Activity() {
         // Backgrounding stops the player to release decoder resources while
         // retaining its playlist. Re-prepare on foreground return, and rebuild
         // the selected item if the service restarted or the URI changed.
-        val currentUri = activeController.currentMediaItem
-            ?.localConfiguration?.uri?.toString()
-        val selectedMediaChanged = activeController.mediaItemCount <= 0 ||
-            currentUri != uri.toString()
         try {
-            if (selectedMediaChanged) {
-                activeController.setMediaItem(MediaItem.fromUri(uri))
-            }
-            if (selectedMediaChanged || activeController.playbackState == Player.STATE_IDLE) {
-                activeController.prepare()
-            }
+            // The app has one selected playlist item. Replacing it resets the
+            // playback position to its default position without issuing a
+            // separate seek command against an IDLE MediaSession controller.
+            // A seek can be rejected until the service publishes the updated
+            // available-command set after prepare().
+            activeController.setMediaItem(MediaItem.fromUri(uri))
+            activeController.prepare()
 
             blackCover.visibility = View.VISIBLE
             firstFrameRendered = false
@@ -334,7 +331,6 @@ class MainActivity : Activity() {
                 .apply()
 
             startCommandIssued = true
-            activeController.seekTo(0L)
             // Consume the pending handoff before asking the service to play.
             // PlaybackService polls pending state to stop background playback;
             // leaving the flag true until the asynchronous isPlaying callback
