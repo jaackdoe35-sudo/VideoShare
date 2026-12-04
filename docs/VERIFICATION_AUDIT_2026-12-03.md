@@ -1,3 +1,5 @@
+> **Historical report — superseded.** This report records the 2026-12-03 baseline commit only. Its branch-conflict and workflow details are not the current state. Use [the 2026-12-04 audit](VERIFICATION_AUDIT_2026-12-04.md) for the current player implementation, PR state, verification evidence and release gates.
+
 # VideoShare — Fresh Source, Security and Release Audit
 
 **Audit date:** 2026-12-03  
