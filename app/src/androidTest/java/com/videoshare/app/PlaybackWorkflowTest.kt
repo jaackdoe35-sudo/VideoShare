@@ -412,6 +412,42 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun invalidMediaErrorChooseAnotherActionClearsSelectionAndReturnsToChooseScreen() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            val missing = Uri.fromFile(File(targetContext.cacheDir, MISSING_FIXTURE_NAME))
+            invokePrepareVideo(scenario, missing)
+
+            await("invalid media source records a playback error", timeoutMs = 8_000L) {
+                !preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+            }
+            await("invalid media error dialog is displayed") {
+                scenarioFieldOrNull<AlertDialog>(scenario, "playbackErrorDialog")?.isShowing == true
+            }
+
+            scenario.onActivity { activity ->
+                val dialog = field(activity, "playbackErrorDialog") as AlertDialog
+                assertTrue("Playback error dialog should be visible", dialog.isShowing)
+                dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+
+                assertNull(
+                    "Choosing another video must clear the failed URI",
+                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+                )
+                assertEquals(
+                    "Choosing another video must return to the choose screen",
+                    View.VISIBLE,
+                    (field(activity, "choosePanel") as View).visibility
+                )
+                assertTrue(
+                    "Choosing another video must clear the saved playback error",
+                    preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+                )
+            }
+        }
+    }
+
+    @Test
     fun savedPlaybackErrorDoesNotArmAnAutomaticForegroundRetry() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
