@@ -3,7 +3,8 @@
 **Audit date:** 2026-12-04  
 **Repository:** `jaackdoe35-sudo/VideoShare`  
 **Branch:** `feature/blank-whatsapp-playback`  
-**Reviewed code commit:** `7f8c342fd0c58052a2d12a7ad31a911621a1ff38`  
+**Reviewed application-code commit:** `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad`  
+**Current documentation/journal commit at this revision:** `08530ef45b00a064360ccc9dcf06fd191bfd7201`  
 **PR:** [#5 — Make VideoShare a blank delayed-playback screen for WhatsApp](https://github.com/jaackdoe35-sudo/VideoShare/pull/5) — OPEN, DRAFT, not merged.
 
 ## Executive result
@@ -19,13 +20,13 @@ The player implementation, its test harness, manifests, Gradle configuration, CI
 - PR #5: OPEN / DRAFT / not merged.
 - Branch comparison: 298 commits ahead, zero behind; GitHub reports mergeable.
 - PR changed-file summary: 85 paths — 26 added, 6 modified, 53 removed.
-- Current branch tree: 36 tracked files.
+- Current branch tree: 37 tracked files.
 
 The review covered the current Activity, playback service, handoff and audio policies, production and instrumentation manifests, unit and instrumentation test classes, test DocumentsProvider and picker harness, Gradle settings, CI workflow and scripts, resources, README, device guide and audit notes. The removed legacy application entry points and AI Studio/backend/workflow files were inspected to understand the scope of the deletions.
 
 ## 2. CI evidence on the reviewed code
 
-[GitHub Actions run #47316543513](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47316543513) completed **success** on the reviewed commit.
+[GitHub Actions run #47321993532](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47321993532) completed **success** on application-code commit `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad`. The preceding run #47319630570 failed one picker instrumentation test; the failure and correction are detailed below.
 
 Verified steps:
 - VideoShare source and manifest verifier passed.
@@ -50,6 +51,15 @@ The successful run emitted maintenance warnings:
 - GitHub Actions reported Node.js 20 deprecation for some major-tagged actions, which were run under Node.js 24.
 
 These warnings did not fail the build. They should be resolved in a separate verified maintenance change; this audit did not change the build toolchain or Actions versions.
+
+
+### Follow-up CI failure and verified harness correction
+
+Run [#47319630570](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47319630570) failed one of the 18 remaining instrumentation tests: `systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo`. The captured UiAutomator hierarchy showed the test provider root had loaded and the fixture was present in the directory grid, but the DocumentsUI roots drawer remained open over the directory. The test tapped a row that was visually present but obstructed by the drawer. This was a test-harness navigation failure; the run did not establish a production document-picker defect.
+
+The test helper was corrected to detect the still-open roots drawer after provider selection, close it with Back, and verify the drawer is gone before tapping the fixture. The fix is in `TestDocumentsPicker.kt` commit `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad`.
+
+Run [#47321993532](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47321993532) then passed the full configured workflow on that code commit: source verification, unit tests, lint, app and instrumentation builds, both process-recovery phases, all 18 remaining instrumentation tests, APK package/manifest/signature verification, and artifact upload. The latest journal-only commit records the verified correction. A fresh run on that documentation-only journal commit is still required before calling the exact current HEAD fully CI-verified.
 
 ## 3. Playback and lifecycle review
 
@@ -123,7 +133,7 @@ These are reproducibility and assurance gaps, not confirmed exploitable applicat
 
 **Source review:** completed for the current player branch's application code, tests, build/workflow configuration, resources and relevant documentation.
 
-**Confirmed player-code defects:** none established during this review.
+**Confirmed player-code defects:** none established during this review. One test-harness picker-navigation defect was confirmed and corrected; the full CI rerun passed on the corrected application/test code.
 
 **Release readiness:** **NOT READY** until the device and WhatsApp acceptance gates, automatic service-restart behavior and release-build gates are verified.
 
