@@ -1,2 +1,0 @@
-VideoShare APK build trigger.
-Build verification run for current main.

@@ -1,77 +1,193 @@
-name: Build VideoShare APK
+name: VideoShare CI (Instrumentation and APK Verification)
 
 on:
   push:
     branches:
       - main
-      - ai-runtime-verified
+      - feature/blank-whatsapp-playback
   pull_request:
     branches:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: videoshare-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  build:
+  verify:
+    name: Source, emulator tests and APK verification
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Verify VideoShare source and manifest
+        run: python3 scripts/verify_videoshare.py
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 36
+      - name: Locate Android SDK 36
+        shell: bash
         run: |
-          yes | sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK_ROOT/cmdline-tools"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" || true
+            set -o pipefail
+          fi
+          test -d "$SDK_ROOT/platforms/android-36"
+          test -d "$SDK_ROOT/build-tools/36.0.0"
 
-      - name: Normalize and harden Kotlin source
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('app/src/main/java/com/videoshare/app/MainActivity.kt')
-          s = p.read_text()
-          s = s.replace('root.addView(playerView, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(playerView)')
-          s = s.replace('root.addView(controls, android.widget.FrameLayout.LayoutParams(-1, -1))', 'root.addView(controls)')
-          p.write_text(s)
-          PY
-          python3 scripts/prepare_studio.py
-          python3 scripts/patch_voice_engine.py
-          python3 scripts/patch_motion_engine.py
-          python3 scripts/check_studio.py
-
-      - name: Build debug APK
-        run: gradle --no-daemon clean assembleDebug
-
-      - name: Verify APK exists
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Verify APK signature
-        run: |
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Inspect APK package
-        run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E 'package:|launchable-activity:'
-
-      - name: Inspect APK permissions
-        run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Compute APK SHA-256
-        run: sha256sum app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          name: VideoShare-v2-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          gradle-version: '8.14.4'
+
+      - name: Run unit tests and Android lint
+        run: gradle --no-daemon testDebugUnitTest lintDebug
+
+      - name: Build app and instrumentation APKs
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Configure KVM or software-emulator fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available."
+          else
+            echo "::warning::KVM is unavailable; using Android Emulator software fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run full Android instrumentation suite (including process-death recovery)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash scripts/ci/run-android-emulator-tests.sh
+
+      - name: Collect emulator diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          DIAG_DIR="$GITHUB_WORKSPACE/test-diagnostics"
+          mkdir -p "$DIAG_DIR"
+          {
+            echo "VideoShare emulator diagnostics"
+            echo "UTC: $(date -u --iso-8601=seconds)"
+            uname -a
+            id
+            free -h
+            df -h
+            ls -l /dev/kvm 2>&1
+            "$ANDROID_HOME/emulator/emulator" -version 2>&1
+            "$ANDROID_HOME/platform-tools/adb" devices -l 2>&1
+          } > "$DIAG_DIR/emulator-host-diagnostics.txt" 2>&1
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
+            "$ADB" -s emulator-5554 logcat -b all -d -v threadtime > "$DIAG_DIR/post-step-logcat.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell pm list instrumentation > "$DIAG_DIR/post-step-instrumentation.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys activity processes > "$DIAG_DIR/post-step-processes.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys dropbox --print > "$DIAG_DIR/post-step-dropbox.txt" 2>&1 || true
+          else
+            echo "Emulator unavailable at diagnostics time." > "$DIAG_DIR/emulator-not-connected.txt"
+          fi
+
+      - name: Build debug APK regardless of test outcome
+        if: always()
+        run: gradle --no-daemon assembleDebug
+
+      - name: Verify debug APK package, manifest and signature
+        id: verify_apk
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -s "$APK"
+          "$APKSIGNER" verify --verbose "$APK"
+          BADGING="$("$AAPT2" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -E 'package:|launchable-activity:'
+          printf '%s\n' "$BADGING" | grep -q "package: name='com.videoshare.app'"
+          MANIFEST="$("$AAPT2" dump xmltree --file AndroidManifest.xml "$APK")"
+          printf '%s\n' "$MANIFEST" | grep -q 'com.videoshare.app.MainActivity'
+          printf '%s\n' "$MANIFEST" | grep -q 'com.videoshare.app.PlaybackService'
+          PERMISSIONS="$("$AAPT2" dump permissions "$APK")"
+          printf '%s\n' "$PERMISSIONS"
+          ACTUAL="$(printf '%s\n' "$PERMISSIONS" | sed -n "s/.*name='\([^']*\)'.*/\1/p" | sort -u)"
+          # The merged manifest includes these reviewed, non-dangerous AndroidX/Media3
+          # permissions in addition to the two permissions declared by this app.
+          # Keep this exact allowlist so new permissions still fail the verification.
+          EXPECTED="$(printf '%s\n' \
+            'android.permission.ACCESS_NETWORK_STATE' \
+            'android.permission.FOREGROUND_SERVICE' \
+            'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK' \
+            'android.permission.WAKE_LOCK' \
+            'com.videoshare.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' | sort)"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Unexpected merged APK permission set."
+            echo "Expected:"
+            printf '%s\n' "$EXPECTED"
+            echo "Actual:"
+            printf '%s\n' "$ACTUAL"
+            exit 1
+          fi
+          sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
+
+      - name: Upload emulator reports and diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: videoshare-emulator-reports
+          path: |
+            test-diagnostics/
+            app/build/reports/androidTests/connected/debug/
+            app/build/outputs/androidTest-results/connected/
+            app/build/outputs/apk/androidTest/debug/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified debug APK
+        if: ${{ success() && steps.verify_apk.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VideoShare-verified-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
+          retention-days: 14
