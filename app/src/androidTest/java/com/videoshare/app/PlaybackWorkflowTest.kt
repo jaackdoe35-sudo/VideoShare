@@ -185,6 +185,24 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun systemBackClearsSelectedVideoAndReturnsToChooser() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("selected preview starts before Back navigation") { isPlaying(scenario) }
+
+            UiDevice.getInstance(instrumentation).pressBack()
+
+            await("Back returns to the chooser") {
+                scenarioField<View>(scenario, "choosePanel").visibility == View.VISIBLE &&
+                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null) == null
+            }
+            await("Back clears the service media item") { mediaItemCount(scenario) == 0 }
+            assertEquals(View.GONE, coverVisibility(scenario))
+        }
+    }
+
+    @Test
     fun foregroundReturnWaitsThreeSecondsAndSeeksBackToZero() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
