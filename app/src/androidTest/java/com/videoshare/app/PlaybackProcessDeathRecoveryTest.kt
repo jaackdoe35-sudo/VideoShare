@@ -15,6 +15,7 @@ import androidx.test.uiautomator.UiDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -36,12 +37,16 @@ class PlaybackProcessDeathRecoveryTest {
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
-            scenario.onActivity { activity ->
-                MainActivity::class.java.getDeclaredMethod("chooseVideo")
-                    .apply { isAccessible = true }
-                    .invoke(activity)
-            }
-            TestDocumentsPicker.selectVideoFixture(UiDevice.getInstance(instrumentation))
+            val device = UiDevice.getInstance(instrumentation)
+            val chooseButton = device.wait(
+                androidx.test.uiautomator.Until.findObject(
+                    androidx.test.uiautomator.By.desc("Choose video")
+                ),
+                5_000L
+            )
+            assertNotNull("Visible Choose video control was not available", chooseButton)
+            chooseButton!!.click()
+            TestDocumentsPicker.selectVideoFixture(device)
             await("picker selection is saved", 10_000L) {
                 !preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null).isNullOrBlank()
             }
