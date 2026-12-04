@@ -32,6 +32,20 @@ def main() -> int:
             "Player Activity is externally launchable by Android's app picker")
     require(main_activity.attrib.get(ANDROID + "screenOrientation") == "portrait",
             "Player Activity is locked to portrait orientation")
+    app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    require("targetSdk = 36" in app_gradle,
+            "Application targets Android 16 / API 36")
+    require("OnBackInvokedDispatcher" in activity and
+            "registerOnBackInvokedCallback" in activity and
+            "unregisterOnBackInvokedCallback" in activity,
+            "Android 13+ system Back and predictive Back are handled with callback lifecycle cleanup")
+    require("WindowInsetsController" in activity and
+            "WindowInsets.Type.systemBars()" in activity and
+            "setDecorFitsSystemWindows(false)" in activity,
+            "Android 11+ immersive player uses WindowInsets APIs and edge-to-edge layout")
+    require("root.setOnApplyWindowInsetsListener" in activity and
+            "root.requestApplyInsets()" in activity,
+            "Chooser content reapplies system-bar insets when returning from fullscreen player")
     orientation_test = (ROOT / "app/src/androidTest/java/com/videoshare/app/MainActivityLaunchTest.kt").read_text(encoding="utf-8")
     require("SCREEN_ORIENTATION_PORTRAIT" in orientation_test,
             "Portrait-only orientation has an executable instrumentation assertion")
@@ -227,12 +241,16 @@ def main() -> int:
             "preparePendingHandoffForExternalProcessDeath" in process_script and
             "verifyPendingHandoffAfterExternalProcessDeath" in process_script,
             "Process-death harness follows the paused pending-handoff contract")
+    require("api-level: 36" in workflow,
+            "Android instrumentation runs on API 36 / Android 16")
     require("success() && steps.verify_apk.outcome == 'success'" in workflow and
             "always() && steps.verify_apk.outcome == 'success'" not in workflow,
             "Verified APK upload requires whole-job success")
 
     require("START_DELAY_MS = 3_000L" in policy and "MAX_PENDING_AGE_MS" in policy,
             "Foreground handoff uses a three-second delay and expiry bound")
+    require("systemBackClearsSelectedVideoAndReturnsToChooser" in workflow_test,
+            "System Back clears selected media and returns to chooser under Android 16")
     require("@Test" in tests and tests.count("@Test") >= 6,
             "Foreground handoff timing and expiry have executable JUnit tests")
     print("PASS: all VideoShare static checks completed")
