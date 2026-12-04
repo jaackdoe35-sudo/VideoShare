@@ -2,6 +2,10 @@
 
 VideoShare is a minimal Android video player intended to be used as the selected app in WhatsApp's **Share one app** screen-sharing flow.
 
+## Display orientation
+
+VideoShare is locked to **portrait orientation**. Rotating the phone must not switch the app to landscape.
+
 ## Intended workflow
 
 1. Open VideoShare and choose a local video.
