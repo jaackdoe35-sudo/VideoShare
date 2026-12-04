@@ -143,9 +143,34 @@ class PlaybackProcessDeathRecoveryTest {
                 assertTrue("Pending handoff cleared before playback", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
             }
 
-            await("handoff starts from the beginning after the delay", 5_000L) {
-                isPlaying(scenario) && currentPosition(scenario) in 0L..1_200L &&
-                    !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+            val handoffResult = runCatching {
+                await("handoff starts from the beginning after the delay", 5_000L) {
+                    isPlaying(scenario) && currentPosition(scenario) in 0L..1_200L &&
+                        !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+                }
+            }
+            if (handoffResult.isFailure) {
+                var controllerState = "missing"
+                var activityState = "unavailable"
+                scenario.onActivity { activity ->
+                    val active = controller(activity)
+                    controllerState = if (active == null) "missing" else
+                        "connected=${active.isConnected}, playing=${active.isPlaying}, " +
+                            "playWhenReady=${active.playWhenReady}, state=${active.playbackState}, " +
+                            "items=${active.mediaItemCount}, position=${active.currentPosition}, " +
+                            "uri=${active.currentMediaItem?.localConfiguration?.uri}"
+                    activityState =
+                        "playbackStarted=${scenarioField<Boolean>(scenario, "playbackStarted")}, " +
+                            "startCommandIssued=${scenarioField<Boolean>(scenario, "startCommandIssued")}, " +
+                            "handoffResumeElapsedMs=${scenarioField<Long?>(scenario, "handoffResumeElapsedMs")}"
+                }
+                assertTrue(
+                    "Handoff failed. controller={$controllerState}; activity={$activityState}; " +
+                        "pending=${preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)}; " +
+                        "wasPlaying=${preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)}; " +
+                        "error=${preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)}",
+                    handoffResult.isSuccess
+                )
             }
             assertTrue("Recovered video must render visibly",
                 scenarioField<Boolean>(scenario, "firstFrameRendered") &&
