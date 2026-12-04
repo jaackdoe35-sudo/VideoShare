@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.videoshare.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 22
         versionName = "2.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
