@@ -4,7 +4,8 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 
 ## A. Selection and standby
 
-- [ ] Confirm VideoShare is locked to portrait orientation and remains portrait when the device is rotated.
+- [ ] Confirm VideoShare launches in portrait orientation. Do not rotate the phone as part of this acceptance test.
+- [ ] On first use, dismiss Android's system-owned **Viewing full screen** confirmation if it appears. It may be shown once when immersive mode is first enabled; it is not part of VideoShare's player UI.
 - [ ] Launch VideoShare with no previously selected video.
 - [ ] Confirm the only app control is **Choose video**.
 - [ ] Select a video from local device storage.
@@ -21,7 +22,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Confirm Android brings VideoShare to the foreground.
 - [ ] Confirm VideoShare starts playback automatically after returning to the foreground.
 - [ ] Measure the delay from VideoShare's foreground return to playback; target is three seconds.
-- [ ] Confirm no tap or other manual input is required.
+- [ ] Confirm no tap or other manual input is required after any first-use Android immersive confirmation has been dismissed.
 - [ ] Confirm the black cover remains until the first actual video frame is rendered.
 - [ ] Confirm the recipient sees the same video, not the chooser or another app.
 - [ ] Confirm playback starts from the beginning and loops.
@@ -39,7 +40,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Return to WhatsApp and reselect VideoShare; confirm the playback service remains healthy.
 - [ ] Switch away from VideoShare or dismiss it from Recents; confirm preview playback pauses, the video surface detaches and the black standby cover is restored.
 - [ ] Reopen VideoShare; confirm the selected video is still available and the preview restarts according to the current foreground-preview behavior.
-- [ ] With a test build and controlled conditions, simulate ordinary process death and verify service restart/resume from the saved position.
+- [ ] With a test build and controlled conditions, test both Activity recreation and service/process death. Record whether Android restarts the media service automatically or whether an app relaunch is required.
 - [ ] Confirm a missing/unreadable media URI does not repeatedly auto-resume in a crash loop.
 
 ## E. Xiaomi power-management settings

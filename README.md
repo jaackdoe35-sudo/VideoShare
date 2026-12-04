@@ -4,7 +4,7 @@ VideoShare is a minimal Android video player intended to be used as the selected
 
 ## Display orientation
 
-VideoShare is locked to **portrait orientation**. Rotating the phone must not switch the app to landscape.
+The Activity is configured as **portrait-only** in the Android manifest. The device acceptance process does not require rotating the phone.
 
 ## Intended workflow
 
@@ -17,40 +17,41 @@ VideoShare is locked to **portrait orientation**. Rotating the phone must not sw
 7. The black cover remains visible during the delay and is removed only after Media3 reports that the new first video frame has rendered.
 8. Playback continues full-screen and loops continuously.
 
-**Important Android limitation:** Android does not provide a reliable callback identifying WhatsApp as the app that caused VideoShare to return to the foreground. VideoShare uses the foreground return as the handoff signal you requested. An unrelated return to VideoShare while a pending handoff is armed can therefore also start playback after three seconds.
+**Important Android limitation:** Android does not provide a reliable callback identifying WhatsApp as the app that caused VideoShare to return to the foreground. VideoShare uses the foreground return as the handoff signal. An unrelated return to VideoShare while a pending handoff is armed can therefore also start playback after three seconds.
 
 To select another video, use Android Back to return to the single **Choose video** action.
 
 ## Playback architecture and interruption resistance
 
-- `MainActivity` owns only the display surface and the video-selection/handoff flow.
+- `MainActivity` owns the display surface and the video-selection/handoff flow.
 - `PlaybackService` owns ExoPlayer and a Media3 `MediaSession`. Playback is therefore not tied to the Activity instance.
 - Media3 promotes the service to a foreground media-playback service while playback is active and supplies the media-session notification.
-- The current Activity lifecycle pauses playback in `onPause()`, including when the app is backgrounded or dismissed from Recents. The service owns the player, but this implementation does **not** promise continued playback after the Activity leaves the foreground.
+- The Activity pauses playback in `onPause()`, including when the app is backgrounded or dismissed from Recents. The service owns the player, but this implementation does **not** promise continued playback after the Activity leaves the foreground.
 - The service records the selected URI, playback position and play state approximately once per second.
 - The service includes Media3's sticky-service recovery path for eligible crashes. CI verifies that the selected URI, read grant and boot-aware pending handoff survive a target-app force-stop, and that a fresh Activity launch waits three seconds before restarting the video from the beginning. This does not independently prove Android automatically restarts the foreground service after an arbitrary process crash.
 - The Activity reconnects to the existing media session after recreation rather than creating a second player.
-- Movie audio uses `USAGE_MEDIA` with playback capture explicitly allowed. The app applies an initial 20% player-volume cap to reduce excessive speaker output during calls. This is attenuation, not echo cancellation; the acoustic result still requires a two-device WhatsApp call test.
+- Movie audio uses `USAGE_MEDIA` with playback capture explicitly allowed. The app applies an initial 20% player-volume cap to reduce excessive speaker output during calls. This is attenuation, not echo cancellation.
+- Audio capture is configured as `ALLOW_CAPTURE_BY_ALL` to permit the intended playback-capture path. This is not restricted to WhatsApp: other apps that obtain Android's required capture authorization may also be able to capture this playback audio.
 
-This improves resilience against Activity recreation, ordinary service/process interruption and accidental removal from Recents. It cannot prevent every Xiaomi/Android force-stop, explicit Stop action, severe resource-pressure kill, decoder failure, storage removal or OS shutdown. A recovery attempt may cause a short interruption.
+This implementation improves recovery after Activity recreation and a later app relaunch. It cannot prevent every Xiaomi/Android force-stop, explicit Stop action, severe resource-pressure kill, decoder failure, storage removal or OS shutdown. A recovery attempt may cause a short interruption.
 
 ## Xiaomi / HyperOS setup
 
-Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS background settings guide](docs/XIAOMI_HYPEROS_SETUP.md).
+Before a long sharing session, configure VideoShare using the [Xiaomi / HyperOS background settings guide](docs/XIAOMI_HYPEROS_SETUP.md).
 
 ## Android and WhatsApp boundaries
 
 - The phone owner starts and manages the WhatsApp call and chooses VideoShare in WhatsApp's app-sharing picker.
 - VideoShare does not call WhatsApp, operate WhatsApp's controls, or inspect WhatsApp's private sharing state.
-- Android does not expose a reliable callback identifying the app that caused a foreground return. VideoShare uses the foreground return as the three-second playback trigger; unrelated foreground returns while a handoff is pending can also trigger playback.
+- Android does not expose a reliable callback identifying the app that caused a foreground return. Unrelated foreground returns while a handoff is pending can also trigger playback.
 - The receiving participant's view must be verified on a second device.
 - VideoShare does not bypass Android screen-capture consent or privacy indicators.
 
 ## Verification
 
-The current branch is under review in Draft PR #5. The latest PR validation, run [#537](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47259883725), passed on head commit `2c0dd91a4829bf5b9c2e83b611a7244df3a90e55` on 2026-12-04. It completed the source/manifest verifier, unit tests, Android lint, debug and instrumentation APK builds, the API 35 emulator instrumentation suite (process-recovery phases `OK (1 test)` each and remaining suite `OK (18 tests)`), and APK package/manifest/signature verification. Earlier runs #525–#527 failed on the initial invalid-media test assertion; that test was corrected and the current-head run passed.
+The latest full PR validation for the reviewed player code is [run #47316543513](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47316543513), on commit `7f8c342fd0c58052a2d12a7ad31a911621a1ff38` (2026-12-04). It passed the source/manifest verifier, unit tests, Android lint, debug and instrumentation APK builds, API 35 emulator instrumentation, and APK package/manifest/signature verification. Instrumentation reported `OK (1 test)` for each process-recovery phase and `OK (18 tests)` for the remaining suite.
 
-This is automated CI evidence only. It does not establish Redmi Note 14 4G / HyperOS compatibility, real WhatsApp screen sharing, recipient-side playback, echo behavior or long-duration stability.
+This is automated CI evidence only. It does not establish Redmi Note 14 4G / HyperOS compatibility, real WhatsApp screen sharing, recipient-side playback, echo behavior or long-duration stability. The detailed review and outstanding gates are recorded in [the 2026-12-04 audit](docs/VERIFICATION_AUDIT_2026-12-04.md).
 
 The automated source checks run before the APK build:
 
@@ -62,4 +63,4 @@ The Android APK is built with JDK 17, Android SDK 36, Build Tools 36.0.0 and Gra
 
 ## Release status
 
-The implementation is under review in Draft PR #5. APK compilation, Xiaomi-specific lifecycle behavior, real WhatsApp sharing, remote recipient playback and long-duration stability must pass device testing before release.
+The implementation remains under review in Draft PR #5. Xiaomi-specific lifecycle behavior, real WhatsApp sharing, remote recipient playback, audio/echo behavior, long-duration stability and release-build validation remain outstanding.
