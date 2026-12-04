@@ -476,7 +476,9 @@ class PlaybackWorkflowTest {
     }
 
     private fun servicePlaybackState(): Int {
-        val service = PlaybackService.activeInstanceForTesting ?: return Player.STATE_IDLE
+        val service = requireNotNull(PlaybackService.activeInstanceForTesting) {
+            "PlaybackService must remain alive while the selected playlist is retained"
+        }
         val player = PlaybackService::class.java
             .getDeclaredField("player")
             .apply { isAccessible = true }
