@@ -189,9 +189,9 @@ def main() -> int:
     require("controller?.stop()" in activity and "detachPlayerSurface()" in activity and
             "override fun onPause()" in activity,
             "Backgrounding stops preview playback, releases decoder resources and restores the black standby cover")
-    require("activeController.playbackState == Player.STATE_IDLE" in activity and
+    require("activeController.setMediaItem(MediaItem.fromUri(uri))" in activity and
             "activeController.prepare()" in activity,
-            "Foreground handoff re-prepares the retained playlist after background resource release")
+            "Foreground handoff replaces the selected item at its default position and prepares it after background resource release")
     require("Player.STATE_IDLE" in workflow_test and
             "background stop releases decoder resources while preserving the selected playlist" in workflow_test and
             "background stop releases decoder resources but retains the playlist" in process_test,
