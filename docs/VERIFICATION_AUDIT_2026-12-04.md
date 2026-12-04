@@ -162,3 +162,8 @@ The audit snapshot above predates the API 36 regression and must not be treated 
 **Verification status of the repair:** CI is pending for commit `e6c3dce09800396384a8a7214fd7aeafd3c6c294`. No successful build or emulator result for this commit is claimed here. The local execution environment does not have Gradle or an Android SDK installed, so no local Android compilation or emulator run was possible.
 
 The current branch is not release-ready until the new CI run passes and the physical-device / WhatsApp acceptance tests are completed. PR #5 must remain OPEN and DRAFT.
+### Current branch configuration after the decoder-lifecycle repair
+
+The current app module declares `targetSdk = 36`, `compileSdk = 36`, `versionCode = 22`, and `versionName = 2.2`. The API 35 package metadata recorded earlier in this historical audit belongs to the older verified APK and must not be used to describe the current source tree. The current CI toolchain is Gradle 8.14.4; the earlier Gradle 8.11.1 references above describe the previous workflow.
+
+The current README and device-acceptance procedure now describe the `onPause()` transition as a player stop/resource release rather than a pause. The repaired code has not yet completed CI, so these source/configuration facts do not imply a successful build.

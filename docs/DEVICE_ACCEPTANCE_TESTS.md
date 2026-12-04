@@ -11,7 +11,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 - [ ] Select a video from local device storage.
 - [ ] Confirm VideoShare starts a visible full-screen preview with no player controls, title, timer, menu or status text.
 - [ ] Confirm the first rendered frame appears and the display does not remain black during foreground preview.
-- [ ] Switch away from VideoShare; confirm preview playback pauses, the video surface detaches and the black standby cover is restored.
+- [ ] Switch away from VideoShare; confirm preview playback stops, the player enters the idle state, the video surface detaches and the black standby cover is restored.
 - [ ] Return through the WhatsApp **Share one app** picker; confirm the selected video is restored if its URI grant is still valid.
 
 ## B. WhatsApp single-app handoff
@@ -38,7 +38,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 ## D. Activity and service resilience
 
 - [ ] Return to WhatsApp and reselect VideoShare; confirm the playback service remains healthy.
-- [ ] Switch away from VideoShare or dismiss it from Recents; confirm preview playback pauses, the video surface detaches and the black standby cover is restored.
+- [ ] Switch away from VideoShare or dismiss it from Recents; confirm preview playback stops, the player enters the idle state, the video surface detaches and the black standby cover is restored.
 - [ ] Reopen VideoShare; confirm the selected video is still available and the preview restarts according to the current foreground-preview behavior.
 - [ ] With a test build and controlled conditions, test both Activity recreation and service/process death. Record whether Android restarts the media service automatically or whether an app relaunch is required.
 - [ ] Confirm a missing/unreadable media URI does not repeatedly auto-resume in a crash loop.

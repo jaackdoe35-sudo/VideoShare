@@ -10,7 +10,7 @@ The Activity is configured as **portrait-only** in the Android manifest. The dev
 
 1. Open VideoShare and choose a local video.
 2. VideoShare starts a full-screen local preview with no player controls.
-3. When VideoShare leaves the foreground, it pauses the preview, detaches the video surface and arms a pending handoff behind a completely black cover.
+3. When VideoShare leaves the foreground, it stops the preview, releases loaded decoder resources, detaches the video surface and arms a pending handoff behind a completely black cover.
 4. Start or join a WhatsApp video call.
 5. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
 6. WhatsApp brings VideoShare to the foreground. VideoShare waits three seconds, then restarts the selected video from the beginning.
