@@ -3,8 +3,8 @@
 **Audit date:** 2026-12-04  
 **Repository:** `jaackdoe35-sudo/VideoShare`  
 **Branch:** `feature/blank-whatsapp-playback`  
-**Reviewed application-code commit:** `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad`  
-**Current documentation/journal commit at this revision:** `08530ef45b00a064360ccc9dcf06fd191bfd7201`  
+**Reviewed application-code and test commit:** `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6`  
+**Documentation snapshot:** `8a103e49dfb0167a35899d8ffcd42fa83d9fc5b3`  
 **PR:** [#5 — Make VideoShare a blank delayed-playback screen for WhatsApp](https://github.com/jaackdoe35-sudo/VideoShare/pull/5) — OPEN, DRAFT, not merged.
 
 ## Executive result
@@ -15,18 +15,18 @@ The player implementation, its test harness, manifests, Gradle configuration, CI
 
 ## 1. Repository and PR identity
 
-- Reviewed branch head: `7f8c342fd0c58052a2d12a7ad31a911621a1ff38`.
+- Reviewed application/test commit: `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6`; documentation snapshot: `8a103e49dfb0167a35899d8ffcd42fa83d9fc5b3`.
+- Current comparison: 307 commits ahead and zero behind `main` at the previously inspected snapshot.
 - Base `main`: `ceaa7b5625b6eab76732829c8b20311307dbbbe1`.
 - PR #5: OPEN / DRAFT / not merged.
-- Branch comparison: 298 commits ahead, zero behind; GitHub reports mergeable.
-- PR changed-file summary: 85 paths — 26 added, 6 modified, 53 removed.
+- PR changed-file summary: 86 paths — 27 added, 6 modified, 53 removed.
 - Current branch tree: 37 tracked files.
 
 The review covered the current Activity, playback service, handoff and audio policies, production and instrumentation manifests, unit and instrumentation test classes, test DocumentsProvider and picker harness, Gradle settings, CI workflow and scripts, resources, README, device guide and audit notes. The removed legacy application entry points and AI Studio/backend/workflow files were inspected to understand the scope of the deletions.
 
 ## 2. CI evidence on the reviewed code
 
-[GitHub Actions run #47321993532](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47321993532) completed **success** on application-code commit `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad`. The preceding run #47319630570 failed one picker instrumentation test; the failure and correction are detailed below.
+[GitHub Actions run #47325611230](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47325611230) completed **success** on application/test commit `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6`. It includes the corrected DocumentsUI drawer helper and the process-recovery test's lifecycle-timer wait.
 
 Verified steps:
 - VideoShare source and manifest verifier passed.
@@ -39,7 +39,10 @@ Verified steps:
 - Debug APK package, manifest and signature verification passed.
 - APK package: `com.videoshare.app`; versionCode 22; versionName 2.2; compile SDK 36; target SDK 35.
 - APK Signature Scheme v2 verified; one signer.
-- Verified debug APK artifact: ID `15831756716` in run #47316543513.
+- Verified debug APK artifact: ID `15835029749` in run #47325611230.
+- Emulator reports artifact: ID `15835529327` in run #47325611230.
+- APK artifact ZIP SHA-256 independently recomputed: `80619377e5dc5998373ecced4d511721fd9c485778b11ea03a8adb504e389fb6`.
+- Extracted APK SHA-256, matching the CI checksum file: `173ccde0112b793ee926ead2f43149037738b93f803cb9016a252f8141859fd8`.
 
 The emulator used a software-rendering fallback. It is not a Redmi Note 14 4G / HyperOS device. The CI result therefore does not establish device-specific behavior.
 
@@ -59,7 +62,9 @@ Run [#47319630570](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47
 
 The test helper was corrected to detect the still-open roots drawer after provider selection, close it with Back, and verify the drawer is gone before tapping the fixture. The fix is in `TestDocumentsPicker.kt` commit `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad`.
 
-Run [#47321993532](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47321993532) then passed the full configured workflow on that code commit: source verification, unit tests, lint, app and instrumentation builds, both process-recovery phases, all 18 remaining instrumentation tests, APK package/manifest/signature verification, and artifact upload. The latest journal-only commit records the verified correction. A fresh run on that documentation-only journal commit is still required before calling the exact current HEAD fully CI-verified.
+Run [#47321993532](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47321993532) passed the corrected picker helper. A later run [#47323400632](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47323400632) exposed a second test-only race: `ActivityScenario.launch()` returned before the resumed Activity's `handoffResumeElapsedMs` had been observed. The test sampled the field once and failed. The test was corrected in commit `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6` to wait up to five seconds for the lifecycle-owned value, while preserving the early-start and playback assertions.
+
+The latest completed full run [#47325611230](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47325611230) passed on that corrected application/test commit: source checks, unit tests, lint, app/instrumentation builds, process-recovery preparation `OK (1 test)`, recovery verification `OK (1 test)`, remaining instrumentation `OK (18 tests)`, APK verification and artifact uploads. Raw test reports were downloaded and inspected; the three JUnit summaries match the workflow log. APK ZIP and extracted APK hashes were independently recomputed and matched the uploaded checksum. The latest journal-only commit records the verified correction. A fresh run on that documentation-only journal commit is still required before calling the exact current HEAD fully CI-verified.
 
 ## 3. Playback and lifecycle review
 
@@ -128,6 +133,10 @@ The two-phase CI recovery test force-stops the target package and then manually 
 - One emulator profile is used; Xiaomi OEM behavior is outside this CI environment.
 
 These are reproducibility and assurance gaps, not confirmed exploitable application defects.
+
+## Exact latest documentation HEAD
+
+The later documentation-only commits update the README and audit records. PR run [#47328310258](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47328310258) was still reported as in progress at the last status check, with the unit-test/lint step active and no completed final result available. Thus the latest **application/test code** has a complete passing run, but the exact latest documentation HEAD is not yet fully CI-verified.
 
 ## Final assessment
 
