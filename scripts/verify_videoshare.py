@@ -94,8 +94,8 @@ def main() -> int:
             "WindowInsets.Type.systemBars()" in activity and
             "setDecorFitsSystemWindows(false)" in activity,
             "Android 11+ immersive player uses WindowInsets APIs and edge-to-edge layout")
-    require("root.setOnApplyWindowInsetsListener" in activity and
-            "root.requestApplyInsets()" in activity,
+    require("choosePanel.setOnApplyWindowInsetsListener" in activity and
+            "choosePanel.requestApplyInsets()" in activity,
             "Chooser content reapplies system-bar insets when returning from fullscreen player")
     service_source = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackService.kt").read_text(encoding="utf-8")
     policy = (ROOT / "app/src/main/java/com/videoshare/app/HandoffPolicy.kt").read_text(encoding="utf-8")
