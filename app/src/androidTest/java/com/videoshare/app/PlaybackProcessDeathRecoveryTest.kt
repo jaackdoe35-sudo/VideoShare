@@ -96,8 +96,18 @@ class PlaybackProcessDeathRecoveryTest {
         ))
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val resumedAt = scenarioField<Long?>(scenario, "handoffResumeElapsedMs")
-                ?: throw AssertionError("Foreground handoff timer was not armed")
+            // ActivityScenario.launch() can return while the newly created
+            // Activity's resume callback is still being dispatched on the
+            // main thread. Wait for the app's durable handoff timer rather
+            // than sampling this lifecycle-owned field only once.
+            var resumedAt: Long? = null
+            await("Foreground handoff timer", 5_000L) {
+                resumedAt = scenarioField(scenario, "handoffResumeElapsedMs")
+                resumedAt != null
+            }
+            val handoffResumedAt = requireNotNull(resumedAt) {
+                "Foreground handoff timer was not armed after Activity resume"
+            }
             awaitController(scenario)
             await("service restores selected video paused", 15_000L) {
                 mediaItemCount(scenario) == 1 &&
@@ -105,7 +115,7 @@ class PlaybackProcessDeathRecoveryTest {
                     currentMediaUri(scenario) == uriText
             }
 
-            val earlyCheckAt = resumedAt + HandoffPolicy.START_DELAY_MS / 2L
+            val earlyCheckAt = handoffResumedAt + HandoffPolicy.START_DELAY_MS / 2L
             val waitMs = (earlyCheckAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
             if (waitMs > 0L) {
                 SystemClock.sleep(waitMs)
