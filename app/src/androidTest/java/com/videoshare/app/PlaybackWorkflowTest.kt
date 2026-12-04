@@ -191,7 +191,14 @@ class PlaybackWorkflowTest {
             prepareSelectedVideo(scenario)
             await("selected preview starts before Back navigation") { isPlaying(scenario) }
 
-            UiDevice.getInstance(instrumentation).pressBack()
+            val device = UiDevice.getInstance(instrumentation)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                await("first-use immersive confirmation, if shown") {
+                    TestDocumentsPicker.dismissFirstUseImmersivePrompt(device) ||
+                        device.findObject(androidx.test.uiautomator.By.res("com.android.systemui:id/immersive_cling_title")) == null
+                }
+            }
+            device.pressBack()
 
             await("Back returns to the chooser") {
                 scenarioField<View>(scenario, "choosePanel").visibility == View.VISIBLE &&
