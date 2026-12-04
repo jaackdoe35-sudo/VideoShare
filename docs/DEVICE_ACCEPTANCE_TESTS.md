@@ -37,8 +37,8 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 
 - [ ] Rotate the device if rotation is enabled; confirm the Activity reconnects without resetting playback.
 - [ ] Return to WhatsApp and reselect VideoShare; confirm the playback service remains healthy.
-- [ ] Swipe VideoShare from Recents during active playback; confirm media playback continues.
-- [ ] Reopen VideoShare; confirm the video surface reconnects.
+- [ ] Switch away from VideoShare or dismiss it from Recents; confirm preview playback pauses, the video surface detaches and the black standby cover is restored.
+- [ ] Reopen VideoShare; confirm the selected video is still available and the preview restarts according to the current foreground-preview behavior.
 - [ ] With a test build and controlled conditions, simulate ordinary process death and verify service restart/resume from the saved position.
 - [ ] Confirm a missing/unreadable media URI does not repeatedly auto-resume in a crash loop.
 
