@@ -430,6 +430,17 @@ class MainActivity : Activity() {
         }
         root.addView(blackCover, FrameLayout.LayoutParams(-1, -1))
         buildChooseScreen()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val systemBars = insets.getInsets(WindowInsets.Type.systemBars())
+                if (choosePanel.visibility == View.VISIBLE) {
+                    view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+                } else {
+                    view.setPadding(0, 0, 0, 0)
+                }
+                insets
+            }
+        }
         selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         videoPrepared = selectedUri != null
@@ -946,6 +957,8 @@ class MainActivity : Activity() {
         handoffResumeElapsedMs = null
         detachPlayerSurface()
         blackCover.visibility = View.VISIBLE
+        root.setPadding(0, 0, 0, 0)
+        root.requestApplyInsets()
         selectedUri = uri
         videoPrepared = true
         playbackStarted = false
@@ -1020,6 +1033,7 @@ class MainActivity : Activity() {
         blackCover.visibility = View.GONE
         choosePanel.visibility = View.VISIBLE
         showSystemBars()
+        root.requestApplyInsets()
     }
 
     private fun schedulePlaybackIfArmed() {
