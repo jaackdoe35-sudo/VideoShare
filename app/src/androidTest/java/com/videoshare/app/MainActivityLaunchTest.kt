@@ -23,6 +23,11 @@ class MainActivityLaunchTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertFalse(activity.isFinishing)
+                assertEquals(
+                    "VideoShare must remain locked to portrait orientation",
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+                    activity.requestedOrientation
+                )
                 assertNotNull(activity.window.decorView.rootView)
                 assertEquals(
                     "The empty chooser must not keep the phone screen awake",
