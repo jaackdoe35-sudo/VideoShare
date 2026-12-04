@@ -459,7 +459,7 @@ class PlaybackWorkflowTest {
             // pending flag. No preference-change callback is generated here;
             // the periodic service safeguard must still stop this playback.
             scenario.onActivity { activity ->
-                val activeController = requireNotNull(controller(activity))
+                val activeController = requireNotNull(field(activity, "controller") as? MediaController)
                 activeController.prepare()
                 activeController.play()
             }
