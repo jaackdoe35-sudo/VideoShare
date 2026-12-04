@@ -26,8 +26,12 @@ internal object HandoffPolicy {
     fun shouldResumeAfterServiceRecovery(
         wasPlaying: Boolean,
         pendingHandoff: Boolean,
-        hasPersistedReadGrant: Boolean
-    ): Boolean = wasPlaying && !pendingHandoff && hasPersistedReadGrant
+        hasPersistedReadGrant: Boolean,
+        playbackErrorPresent: Boolean = false
+    ): Boolean = wasPlaying &&
+        !pendingHandoff &&
+        hasPersistedReadGrant &&
+        !playbackErrorPresent
 
     fun remainingStartDelayMs(resumedAtElapsedMs: Long, nowElapsedMs: Long): Long {
         if (resumedAtElapsedMs <= 0L || nowElapsedMs < resumedAtElapsedMs) {
