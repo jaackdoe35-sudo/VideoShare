@@ -129,9 +129,9 @@ class PlaybackProcessDeathRecoveryTest {
                 "Foreground handoff timer was not armed after Activity resume"
             }
             awaitController(scenario)
-            await("service restores selected video paused", 15_000L) {
+            await("service restores the selected playlist without preparing a background decoder", 15_000L) {
                 mediaItemCount(scenario) == 1 &&
-                    playbackState(scenario) == Player.STATE_READY &&
+                    playbackState(scenario) == Player.STATE_IDLE &&
                     currentMediaUri(scenario) == uriText
             }
 
