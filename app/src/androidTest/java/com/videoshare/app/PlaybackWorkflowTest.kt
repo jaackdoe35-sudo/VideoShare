@@ -439,6 +439,50 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun backgroundingAfterControllerDisconnectStopsTheServicePlayer() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("preview starts before controller disconnect") { isPlaying(scenario) }
+
+            scenario.onActivity {
+                requireNotNull(PlaybackService.activeInstanceForTesting) {
+                    "PlaybackService instance was not available to the instrumentation test"
+                }.recreateMediaSessionForTesting()
+            }
+            await("controller disconnects before app backgrounding", timeoutMs = 8_000L) {
+                controllerOrNull(scenario) == null
+            }
+
+            scenario.moveToState(Lifecycle.State.CREATED)
+            assertTrue(
+                "A selected video must preserve its delayed handoff after backgrounding",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
+
+            var serviceStillPlaying = false
+            val service = PlaybackService.activeInstanceForTesting
+            if (service != null) {
+                val player = PlaybackService::class.java
+                    .getDeclaredField("player")
+                    .apply { isAccessible = true }
+                    .get(service) as ExoPlayer
+                instrumentation.runOnMainSync {
+                    serviceStillPlaying = player.isPlaying
+                }
+            }
+            assertFalse(
+                "Backgrounding after MediaController disconnection must stop service playback",
+                serviceStillPlaying
+            )
+            assertFalse(
+                "A backgrounded preview must not be persisted as actively playing",
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            )
+        }
+    }
+
+    @Test
     fun invalidMediaUriRecordsPlaybackErrorAndDoesNotClaimSuccess() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
