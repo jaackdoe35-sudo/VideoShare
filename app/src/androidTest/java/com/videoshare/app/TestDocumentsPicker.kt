@@ -27,10 +27,13 @@ internal object TestDocumentsPicker {
     private const val TAG = "VideoSharePickerTest"
 
     fun selectVideoFixture(device: UiDevice) {
-        val rootsButton = device.wait(
-            Until.findObject(By.desc(ROOT_DRAWER_ACCESSIBILITY_LABEL)),
-            PICKER_TIMEOUT_MS
-        )
+        val rootsDeadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MS
+        var rootsButton: UiObject2? = null
+        while (SystemClock.elapsedRealtime() < rootsDeadline && rootsButton == null) {
+            recoverKnownLauncherAnr(device)
+            rootsButton = device.findObject(By.desc(ROOT_DRAWER_ACCESSIBILITY_LABEL))
+            if (rootsButton == null) SystemClock.sleep(200L)
+        }
         if (rootsButton == null) {
             val hierarchyFile = File(
                 InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
@@ -153,6 +156,26 @@ internal object TestDocumentsPicker {
                 ", immersive prompt dismissed=" + immersivePromptDismissed +
                 ". Current picker hierarchy:\n" + snapshot
         )
+    }
+
+    /**
+     * The hosted Pixel emulator can surface a system-owned launcher ANR
+     * dialog while ACTION_OPEN_DOCUMENT is opening. Wait only for this exact
+     * transient system condition; never dismiss arbitrary dialogs or choose
+     * "Close app". If the launcher does not recover, the picker test still
+     * fails with its captured hierarchy.
+     */
+    private fun recoverKnownLauncherAnr(device: UiDevice) {
+        val title = device.findObject(By.res("android:id/alertTitle"))?.text
+        if (title != "Pixel Launcher isn't responding") return
+
+        val waitButton = device.findObject(By.res("android:id/aerr_wait"))
+            ?: device.findObject(By.text("Wait"))
+        if (waitButton != null && waitButton.isEnabled) {
+            Log.w(TAG, "Hosted emulator launcher is unresponsive; selecting Wait and retrying picker discovery")
+            waitButton.click()
+            SystemClock.sleep(500L)
+        }
     }
 
     private fun clickStableRow(
