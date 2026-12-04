@@ -32,17 +32,11 @@ class PlaybackService : MediaSessionService() {
 
     private val handoffPreferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == PlaybackStateStore.KEY_PENDING_START &&
-                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) &&
-                ::player.isInitialized
-            ) {
-                // MainActivity may lose its MediaController before onPause().
-                // Observe the durable handoff signal in the service itself so
-                // playback still stops even when no controller can send stop().
-                player.stop()
-                preferences.edit()
-                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                    .apply()
+            if (key == PlaybackStateStore.KEY_PENDING_START) {
+                // SharedPreferences listeners run on the thread that applies
+                // the edit. ExoPlayer must only be touched on its application
+                // looper, so marshal the stop request onto the service handler.
+                handler.post { stopPlayerForPendingHandoff() }
             }
         }
 
@@ -51,6 +45,10 @@ class PlaybackService : MediaSessionService() {
 
     private val persistState = object : Runnable {
         override fun run() {
+            // Poll durable state as a fallback when KEY_PENDING_START was
+            // already true and SharedPreferences therefore emitted no change
+            // notification for a repeated foreground interruption.
+            stopPlayerForPendingHandoff()
             persistPlaybackState()
             handler.postDelayed(this, SAVE_INTERVAL_MS)
         }
@@ -138,6 +136,24 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildMediaSession(): MediaSession =
         MediaSession.Builder(this, player).build()
+
+    private fun stopPlayerForPendingHandoff() {
+        if (!::player.isInitialized ||
+            !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+        ) return
+
+        // stop() releases loaded decoder resources but retains the playlist.
+        // Avoid repeatedly stopping an already-idle player during the poll.
+        if (player.playbackState != Player.STATE_IDLE || player.isPlaying) {
+            player.stop()
+        }
+        if (preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)) {
+            preferences.edit()
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .apply()
+        }
+    }
+
 
     /**
      * Replaces the service's active session without replacing its player.
