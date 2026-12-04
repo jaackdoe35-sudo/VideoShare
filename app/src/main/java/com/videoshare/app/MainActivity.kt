@@ -161,7 +161,9 @@ class MainActivity : Activity() {
             // Record that frame now; onIsPlayingChanged(true) will reveal it
             // once playback is actually advancing. Requiring isPlaying here
             // loses the one-shot callback and can leave the black cover stuck.
-            if (!boundController.playWhenReady) return
+            if (!boundController.playWhenReady ||
+                boundController.playbackState == Player.STATE_IDLE
+            ) return
             firstFrameRendered = true
             if (boundController.isPlaying) {
                 cancelFirstFrameWatchdog()
