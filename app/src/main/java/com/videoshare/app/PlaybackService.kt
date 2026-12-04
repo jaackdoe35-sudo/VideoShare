@@ -232,7 +232,10 @@ class PlaybackService : MediaSessionService() {
         resumeAfterServiceRecovery = HandoffPolicy.shouldResumeAfterServiceRecovery(
             wasPlaying = preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false),
             pendingHandoff = pendingHandoff,
-            hasPersistedReadGrant = hasPersistedReadGrant
+            hasPersistedReadGrant = hasPersistedReadGrant,
+            playbackErrorPresent = !preferences.getString(
+                PlaybackStateStore.KEY_PLAYBACK_ERROR, null
+            ).isNullOrBlank()
         )
         player.setMediaItem(MediaItem.fromUri(uri), position)
         // A pending handoff belongs to a backgrounded Activity. Keep the
