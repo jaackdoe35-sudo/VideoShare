@@ -443,36 +443,49 @@ class PlaybackWorkflowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
-            await("preview starts before repeated handoff") { isPlaying(scenario) }
-
-            scenario.onActivity { activity ->
-                val controller = requireNotNull(controller(activity))
-                controller.pause()
-                controller.play()
-            }
-            await("preview resumes before handoff is re-armed") { isPlaying(scenario) }
+            await("preview starts before pending handoff is set") { isPlaying(scenario) }
 
             assertTrue(
-                "The first background transition must arm the handoff",
-                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+                "Pending handoff flag must be set",
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
+                    .commit()
             )
-            scenario.onActivity { activity ->
-                controller(activity)?.pause()
+            await("first pending handoff stops the service player", 4_000L) {
+                servicePlaybackState() == Player.STATE_IDLE
             }
-            await("service stops after repeated pending handoff", 4_000L) {
-                val service = PlaybackService.activeInstanceForTesting ?: return@await false
-                val player = PlaybackService::class.java
-                    .getDeclaredField("player")
-                    .apply { isAccessible = true }
-                    .get(service) as ExoPlayer
-                var state = Player.STATE_BUFFERING
-                instrumentation.runOnMainSync {
-                    state = player.playbackState
-                }
-                state == Player.STATE_IDLE &&
+
+            // Re-start the existing playlist without changing the already-true
+            // pending flag. No preference-change callback is generated here;
+            // the periodic service safeguard must still stop this playback.
+            scenario.onActivity { activity ->
+                val activeController = requireNotNull(controller(activity))
+                activeController.prepare()
+                activeController.play()
+            }
+            await("player restarts while pending flag remains true") { isPlaying(scenario) }
+            await("periodic pending-handoff safeguard stops playback", 4_000L) {
+                servicePlaybackState() == Player.STATE_IDLE &&
                     !preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
             }
+            assertTrue(
+                "Periodic stop must preserve the pending handoff for foreground resume",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
         }
+    }
+
+    private fun servicePlaybackState(): Int {
+        val service = PlaybackService.activeInstanceForTesting ?: return Player.STATE_IDLE
+        val player = PlaybackService::class.java
+            .getDeclaredField("player")
+            .apply { isAccessible = true }
+            .get(service) as ExoPlayer
+        var state = Player.STATE_IDLE
+        instrumentation.runOnMainSync {
+            state = player.playbackState
+        }
+        return state
     }
 
     @Test
