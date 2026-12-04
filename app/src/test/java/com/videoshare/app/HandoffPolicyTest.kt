@@ -71,6 +71,25 @@ class HandoffPolicyTest {
         assertFalse(HandoffPolicy.shouldResumeAfterServiceRecovery(true, false, false))
     }
 
+    @Test fun serviceRecoveryDoesNotAutoResumeAfterPersistedPlaybackError() {
+        assertFalse(
+            HandoffPolicy.shouldResumeAfterServiceRecovery(
+                wasPlaying = true,
+                pendingHandoff = false,
+                hasPersistedReadGrant = true,
+                playbackErrorPresent = true
+            )
+        )
+        assertTrue(
+            HandoffPolicy.shouldResumeAfterServiceRecovery(
+                wasPlaying = true,
+                pendingHandoff = false,
+                hasPersistedReadGrant = true,
+                playbackErrorPresent = false
+            )
+        )
+    }
+
     @Test fun controllerRetriesUseBoundedBackoff() {
         assertEquals(500L, HandoffPolicy.controllerRetryDelayMs(1))
         assertEquals(1_500L, HandoffPolicy.controllerRetryDelayMs(2))
