@@ -53,13 +53,9 @@ class MainActivity : Activity() {
     private val mainExecutor = Executor { command -> handler.post(command) }
     private val preferences by lazy { PlaybackStateStore.preferences(this) }
 
-    private val backInvokedCallback = OnBackInvokedCallback {
-        if (videoPrepared) {
-            showChooseScreen(clearStoredSelection = true)
-        } else {
-            finish()
-        }
-    }
+    // Store the API 33 callback as Any so older Android releases do not need
+    // to resolve an android.window type while constructing MainActivity.
+    private var backInvokedCallback: Any? = null
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -407,9 +403,11 @@ class MainActivity : Activity() {
             window.setDecorFitsSystemWindows(false)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback { handleSystemBack() }
+            backInvokedCallback = callback
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                backInvokedCallback
+                callback
             )
         }
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -1062,6 +1060,10 @@ class MainActivity : Activity() {
         handler.postDelayed(startPlayback, remaining)
     }
 
+    private fun handleSystemBack() {
+        if (videoPrepared) showChooseScreen(clearStoredSelection = true) else finish()
+    }
+
     private fun enterImmersiveMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.insetsController?.apply {
@@ -1095,7 +1097,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backInvokedCallback)
+            (backInvokedCallback as? OnBackInvokedCallback)?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
+            backInvokedCallback = null
         }
         handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
