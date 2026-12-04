@@ -532,8 +532,27 @@ class PlaybackWorkflowTest {
     fun backgroundingAfterControllerDisconnectStopsTheServicePlayer() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
-            prepareSelectedVideo(scenario)
-            await("preview starts before controller disconnect") { isPlaying(scenario) }
+            val device = UiDevice.getInstance(instrumentation)
+            val chooseButton = device.wait(
+                androidx.test.uiautomator.Until.findObject(
+                    androidx.test.uiautomator.By.desc("Choose video")
+                ),
+                5_000L
+            )
+            assertNotNull("Visible Choose video control was not available", chooseButton)
+            chooseButton!!.click()
+            TestDocumentsPicker.selectVideoFixture(device)
+
+            await("the picker selection has a persisted document read grant") {
+                val uriText = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
+                val selected = uriText?.let(Uri::parse)
+                selected != null && targetContext.contentResolver.persistedUriPermissions.any {
+                    it.uri == selected && it.isReadPermission
+                }
+            }
+            await("provider-backed preview starts before controller disconnect", timeoutMs = 12_000L) {
+                isPlaying(scenario)
+            }
 
             scenario.onActivity {
                 requireNotNull(PlaybackService.activeInstanceForTesting) {
