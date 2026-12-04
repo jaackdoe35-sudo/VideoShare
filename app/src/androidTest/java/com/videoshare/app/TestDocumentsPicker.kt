@@ -63,6 +63,13 @@ internal object TestDocumentsPicker {
             )
         )
 
+        // Some DocumentsUI builds leave the roots navigation drawer open
+        // after a provider root is selected. The provider content can then
+        // appear behind that drawer: visibleBounds alone does not prove that
+        // a row is unobstructed or that a click can reach it. Close the drawer
+        // explicitly before searching for and selecting the fixture.
+        closeRootsDrawer(device)
+
         // The hosted Pixel emulator can show a launcher ANR dialog after
         // DocumentsUI opens a provider root. Recover that exact transient
         // system dialog while waiting; a single blocking UiDevice.wait()
@@ -164,6 +171,44 @@ internal object TestDocumentsPicker {
                 ", explicit Open clicked=" + openActionClicked +
                 ", immersive prompt dismissed=" + immersivePromptDismissed +
                 ". Current picker hierarchy:\n" + snapshot
+        )
+    }
+
+    /**
+     * Close the DocumentsUI roots drawer when it remains open after selecting
+     * a provider. Back closes the drawer without cancelling ACTION_OPEN_DOCUMENT.
+     * Verify the drawer is actually gone before interacting with content behind it.
+     */
+    private fun closeRootsDrawer(device: UiDevice) {
+        val rootsListSelector = By.res("com.google.android.documentsui:id/roots_list")
+        fun drawerIsOpen(): Boolean {
+            val rootsList = device.findObject(rootsListSelector) ?: return false
+            val bounds = rootsList.visibleBounds
+            return !bounds.isEmpty && bounds.width() > device.displayWidth / 2
+        }
+
+        if (!drawerIsOpen()) return
+
+        device.pressBack()
+        val deadline = SystemClock.elapsedRealtime() + 3_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (!drawerIsOpen()) {
+                Log.d(TAG, "Closed the DocumentsUI roots drawer after provider selection")
+                return
+            }
+            SystemClock.sleep(100L)
+        }
+
+        val hierarchyFile = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "picker-roots-drawer-still-open.xml"
+        )
+        device.dumpWindowHierarchy(hierarchyFile)
+        val snapshot = if (hierarchyFile.isFile) hierarchyFile.readText(Charsets.UTF_8) else ""
+        throw AssertionError(
+            "DocumentsUI roots drawer remained open after Back; refusing to tap the covered fixture. " +
+                "Current package=" + device.currentPackageName +
+                ". Current picker hierarchy:\\n" + snapshot
         )
     }
 
