@@ -1,1 +1,0 @@
-AI runtime verification checkpoint: Chatterbox Turbo selected as the current voice backend candidate; Wan-Animate-2 selected for motion. Build scripts are idempotent. Final verification on main after AI Studio hardening.
