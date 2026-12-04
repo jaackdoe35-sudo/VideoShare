@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.content.SharedPreferences
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -29,6 +30,22 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private val preferences by lazy { PlaybackStateStore.preferences(this) }
 
+    private val handoffPreferenceListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == PlaybackStateStore.KEY_PENDING_START &&
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) &&
+                ::player.isInitialized
+            ) {
+                // MainActivity may lose its MediaController before onPause().
+                // Observe the durable handoff signal in the service itself so
+                // playback still stops even when no controller can send stop().
+                player.stop()
+                preferences.edit()
+                    .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                    .apply()
+            }
+        }
+
     private var resumeAfterServiceRecovery = false
     private var recoveryPlayScheduled = false
 
@@ -42,6 +59,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         activeInstanceForTesting = this
+        preferences.registerOnSharedPreferenceChangeListener(handoffPreferenceListener)
 
         val playbackAudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -254,6 +272,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        preferences.unregisterOnSharedPreferenceChangeListener(handoffPreferenceListener)
         handler.removeCallbacks(persistState)
         persistPlaybackState()
         mediaSession.release()
