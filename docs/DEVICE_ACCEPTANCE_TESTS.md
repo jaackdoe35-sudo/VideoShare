@@ -4,6 +4,7 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 
 ## A. Selection and standby
 
+- [ ] Confirm VideoShare is locked to portrait orientation and remains portrait when the device is rotated.
 - [ ] Launch VideoShare with no previously selected video.
 - [ ] Confirm the only app control is **Choose video**.
 - [ ] Select a video from local device storage.
@@ -35,7 +36,6 @@ Run these tests on the actual Redmi Note 14 4G with the installed WhatsApp and H
 
 ## D. Activity and service resilience
 
-- [ ] Rotate the device if rotation is enabled; confirm the Activity reconnects without resetting playback.
 - [ ] Return to WhatsApp and reselect VideoShare; confirm the playback service remains healthy.
 - [ ] Switch away from VideoShare or dismiss it from Recents; confirm preview playback pauses, the video surface detaches and the black standby cover is restored.
 - [ ] Reopen VideoShare; confirm the selected video is still available and the preview restarts according to the current foreground-preview behavior.
