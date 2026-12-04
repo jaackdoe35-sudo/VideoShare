@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -32,11 +33,23 @@ class MainActivityLaunchTest {
                 )
                 assertNotNull(activity.window.decorView.rootView)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val bars = requireNotNull(activity.window.decorView.rootWindowInsets)
+                        .getInsets(WindowInsets.Type.systemBars())
                     assertFalse(
                         "Empty chooser should reserve space for visible system bars",
-                        activity.window.decorView.rootWindowInsets
-                            ?.getInsets(WindowInsets.Type.systemBars())?.let { it.top == 0 || it.bottom == 0 }
-                            ?: true
+                        bars.top == 0 || bars.bottom == 0
+                    )
+                    val chooser = MainActivity::class.java
+                        .getDeclaredField("choosePanel")
+                        .apply { isAccessible = true }
+                        .get(activity) as android.widget.LinearLayout
+                    assertTrue(
+                        "Chooser top padding must keep its action below the status bar",
+                        chooser.paddingTop >= bars.top
+                    )
+                    assertTrue(
+                        "Chooser bottom padding must keep its action above the navigation bar",
+                        chooser.paddingBottom >= bars.bottom
                     )
                 }
                 assertEquals(
