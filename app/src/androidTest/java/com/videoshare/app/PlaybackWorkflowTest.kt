@@ -439,7 +439,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun repeatedPendingHandoffStopsPlaybackEvenWhenFlagWasAlreadyTrue() {
+    fun repeatedPendingHandoffRejectsPlaybackEvenWhenFlagWasAlreadyTrue() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
@@ -455,34 +455,39 @@ class PlaybackWorkflowTest {
                 servicePlaybackState() == Player.STATE_IDLE
             }
 
-            // Re-start the existing playlist without changing the already-true
-            // pending flag. No preference-change callback is generated here;
-            // the periodic service safeguard must still stop this playback.
-            scenario.onActivity { activity ->
-                val activeController = requireNotNull(field(activity, "controller") as? MediaController)
-                activeController.prepare()
-                activeController.play()
+            // Keep the Activity backgrounded so its three-second foreground
+            // handoff timer cannot interfere with this service-level regression.
+            scenario.moveToState(Lifecycle.State.STARTED)
+            val servicePlayer = servicePlayer()
+            instrumentation.runOnMainSync {
+                // Restart the retained item without changing the already-true
+                // pending flag. The service must reject this play request itself.
+                servicePlayer.prepare()
+                servicePlayer.play()
             }
-            await("player restarts while pending flag remains true") { isPlaying(scenario) }
-            await("periodic pending-handoff safeguard stops playback", 4_000L) {
+            await("service rejects playback while pending handoff remains true", 4_000L) {
                 servicePlaybackState() == Player.STATE_IDLE &&
                     !preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
             }
             assertTrue(
-                "Periodic stop must preserve the pending handoff for foreground resume",
+                "Rejected playback must preserve pending handoff for foreground resume",
                 preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             )
         }
     }
 
-    private fun servicePlaybackState(): Int {
+    private fun servicePlayer(): ExoPlayer {
         val service = requireNotNull(PlaybackService.activeInstanceForTesting) {
             "PlaybackService must remain alive while the selected playlist is retained"
         }
-        val player = PlaybackService::class.java
+        return PlaybackService::class.java
             .getDeclaredField("player")
             .apply { isAccessible = true }
             .get(service) as ExoPlayer
+    }
+
+    private fun servicePlaybackState(): Int {
+        val player = servicePlayer()
         var state = Player.STATE_IDLE
         instrumentation.runOnMainSync {
             state = player.playbackState
@@ -521,9 +526,11 @@ class PlaybackWorkflowTest {
                 .get(service) as ExoPlayer
             var serviceStillPlaying = true
             var servicePlaybackState = Player.STATE_IDLE
+            var serviceMediaItemCount = 0
             instrumentation.runOnMainSync {
                 serviceStillPlaying = player.isPlaying
                 servicePlaybackState = player.playbackState
+                serviceMediaItemCount = player.mediaItemCount
             }
             assertFalse(
                 "Backgrounding after MediaController disconnection must stop service playback",
@@ -537,7 +544,7 @@ class PlaybackWorkflowTest {
             assertEquals(
                 "The service must retain the selected playlist for the next foreground handoff",
                 1,
-                player.mediaItemCount
+                serviceMediaItemCount
             )
             assertFalse(
                 "A backgrounded preview must not be persisted as actively playing",

@@ -85,6 +85,13 @@ class PlaybackService : MediaSessionService() {
                 // Ignore callbacks from the previous item while MainActivity has
                 // already persisted a newer selection but has not replaced this item.
                 if (!isCurrentSelection()) return
+                // A pending handoff is a background-only state. Reject playback
+                // immediately if any controller or service caller tries to start
+                // the retained item before MainActivity consumes the handoff.
+                if (isPlaying && isPendingHandoff()) {
+                    stopPlayerForPendingHandoff()
+                    return
+                }
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, isPlaying)
                     .apply()
@@ -94,14 +101,20 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // playWhenReady is only a request; it is not proof that media
                 // is actually advancing. Persist success from isPlaying instead.
-                if (isCurrentSelection()) {
-                    if (!playWhenReady) {
-                        preferences.edit()
-                            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                            .apply()
-                    }
-                    persistPlaybackState()
+                if (!isCurrentSelection()) return
+                // Enforce the pending-handoff invariant before decoding starts;
+                // waiting for isPlaying would allow an audible/video start while
+                // the decoder is preparing in the background.
+                if (playWhenReady && isPendingHandoff()) {
+                    stopPlayerForPendingHandoff()
+                    return
                 }
+                if (!playWhenReady) {
+                    preferences.edit()
+                        .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                        .apply()
+                }
+                persistPlaybackState()
             }
 
             override fun onPositionDiscontinuity(
@@ -246,6 +259,9 @@ class PlaybackService : MediaSessionService() {
             player.prepare()
         }
     }
+
+    private fun isPendingHandoff(): Boolean =
+        preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
 
     private fun isCurrentSelection(): Boolean {
         if (!::player.isInitialized) return false
