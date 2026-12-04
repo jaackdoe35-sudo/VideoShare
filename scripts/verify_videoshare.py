@@ -30,6 +30,11 @@ def main() -> int:
     main_activity = activities[0]
     require(main_activity.attrib.get(ANDROID + "exported") == "true",
             "Player Activity is externally launchable by Android's app picker")
+    require(main_activity.attrib.get(ANDROID + "screenOrientation") == "portrait",
+            "Player Activity is locked to portrait orientation")
+    orientation_test = (ROOT / "app/src/androidTest/java/com/videoshare/app/MainActivityLaunchTest.kt").read_text(encoding="utf-8")
+    require("SCREEN_ORIENTATION_PORTRAIT" in orientation_test,
+            "Portrait-only orientation has an executable instrumentation assertion")
     require(
         "android.intent.action.MAIN" in {
             action.attrib.get(ANDROID + "name")
