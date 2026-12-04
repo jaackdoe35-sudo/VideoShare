@@ -245,6 +245,39 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun retryRestartsSelectedVideoFromDefaultPosition() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("selected preview starts before retry") { isPlaying(scenario) }
+
+            scenario.onActivity { activity ->
+                val active = field(activity, "controller") as MediaController
+                active.seekTo(1_600L)
+                active.pause()
+            }
+            await("retry test moves away from the beginning") { currentPosition(scenario) >= 1_300L }
+
+            scenario.onActivity { activity ->
+                PlaybackStateStore.preferences(activity).edit()
+                    .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "SIMULATED_RETRY")
+                    .apply()
+                MainActivity::class.java.getDeclaredMethod("retryCurrentVideo").apply {
+                    isAccessible = true
+                    invoke(activity)
+                }
+            }
+            await("retry restarts playback from the beginning", timeoutMs = 8_000L) {
+                isPlaying(scenario) && currentPosition(scenario) < 1_000L
+            }
+            assertTrue(
+                "Retry must not record a MediaSession command failure",
+                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+            )
+        }
+    }
+
+    @Test
     fun backgroundHandoffKeepsBlackCoverUntilTheNewFirstFrameIsRendered() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)

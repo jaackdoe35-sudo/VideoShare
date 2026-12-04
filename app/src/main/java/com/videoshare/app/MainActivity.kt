@@ -734,9 +734,11 @@ class MainActivity : Activity() {
         retryAfterControllerConnection = false
         startCommandIssued = true
         try {
+            // setMediaItem() selects the default position (zero). Do not
+            // issue a seek immediately after prepare(): the MediaSession can
+            // still report STATE_IDLE and reject the seek command.
             active.setMediaItem(MediaItem.fromUri(uri))
             active.prepare()
-            active.seekTo(0L)
             active.play()
             handler.removeCallbacks(playbackStartWatchdog)
             handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
