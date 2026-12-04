@@ -49,7 +49,7 @@ Before a long sharing session, configure VideoShare using the [Xiaomi / HyperOS 
 
 ## Verification
 
-The latest full PR validation for the reviewed player code is [run #47321993532](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47316543513), on application-code commit `280353a4eaa1a3e94e29d49dff54d41c4ac1b5ad` (2026-12-04). It passed the source/manifest verifier, unit tests, Android lint, debug and instrumentation APK builds, API 35 emulator instrumentation, and APK package/manifest/signature verification. Instrumentation reported `OK (1 test)` for each process-recovery phase and `OK (18 tests)` for the remaining suite.
+The latest completed full PR validation for the player and test code is [run #47325611230](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47325611230), on commit `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6` (2026-12-04). It passed the source/manifest verifier, unit tests, Android lint, debug and instrumentation APK builds, API 35 emulator instrumentation, and APK package/manifest/signature verification. Instrumentation reported `OK (1 test)` for each process-recovery phase and `OK (18 tests)` for the remaining suite.
 
 This is automated CI evidence only. It does not establish Redmi Note 14 4G / HyperOS compatibility, real WhatsApp screen sharing, recipient-side playback, echo behavior or long-duration stability. The detailed review and outstanding gates are recorded in [the 2026-12-04 audit](docs/VERIFICATION_AUDIT_2026-12-04.md).
 
