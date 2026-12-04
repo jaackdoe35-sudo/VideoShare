@@ -308,14 +308,18 @@ class MainActivity : Activity() {
             return@Runnable
         }
 
-        // Recreate the selected item after a service restart or controller
-        // reconnect instead of abandoning the pending handoff on an empty
-        // or stale media session.
+        // Backgrounding stops the player to release decoder resources while
+        // retaining its playlist. Re-prepare on foreground return, and rebuild
+        // the selected item if the service restarted or the URI changed.
         val currentUri = activeController.currentMediaItem
             ?.localConfiguration?.uri?.toString()
+        val selectedMediaChanged = activeController.mediaItemCount <= 0 ||
+            currentUri != uri.toString()
         try {
-            if (activeController.mediaItemCount <= 0 || currentUri != uri.toString()) {
+            if (selectedMediaChanged) {
                 activeController.setMediaItem(MediaItem.fromUri(uri))
+            }
+            if (selectedMediaChanged || activeController.playbackState == Player.STATE_IDLE) {
                 activeController.prepare()
             }
 
@@ -505,13 +509,15 @@ class MainActivity : Activity() {
             clearPendingPlaybackStart()
         }
 
-        // Preview while VideoShare is visible; stop and cover it when leaving
-        // the Activity so the next app-sharing foreground return starts cleanly.
+        // Release loaded decoder/media resources when leaving the foreground.
+        // The selected playlist remains available for the delayed foreground re-prepare.
         if (videoPrepared) {
             handler.removeCallbacks(playbackStartWatchdog)
             startCommandIssued = false
             try {
-                controller?.pause()
+                // stop() releases loaded media/decoder resources but preserves
+                // the playlist. startPlayback() prepares it after the 3s delay.
+                controller?.stop()
             } catch (error: Exception) {
                 controller?.let { handleControllerCommandFailure(it, error) }
             }

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -20,11 +21,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Two-phase process-death test. onPause intentionally persists a pending
- * handoff and pauses preview playback before VideoShare leaves the foreground.
+ * Two-phase process-death test. onPause persists a pending handoff and stops
+ * the player so loaded decoder resources are released before the app is frozen.
  * CI force-stops the target package between the two instrumentation invocations.
  */
-@OptIn(UnstableApi::class)
+@UnstableApi
 @RunWith(AndroidJUnit4::class)
 class PlaybackProcessDeathRecoveryTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -60,6 +61,21 @@ class PlaybackProcessDeathRecoveryTest {
                     scenarioField<Boolean>(scenario, "firstFrameRendered") &&
                     coverVisibility(scenario) == View.GONE
             }
+
+            scenario.moveToState(Lifecycle.State.STARTED)
+            await("background stop releases decoder resources but retains the playlist", 8_000L) {
+                !isPlaying(scenario) &&
+                    playbackState(scenario) == Player.STATE_IDLE &&
+                    mediaItemCount(scenario) == 1
+            }
+            assertTrue(
+                "Intentional background stop must preserve the pending handoff",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
+            assertTrue(
+                "Intentional background stop must not persist a decoder error",
+                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+            )
         }
 
         await("Activity close persists a paused pending handoff", 8_000L) {
@@ -87,6 +103,10 @@ class PlaybackProcessDeathRecoveryTest {
         val uri = Uri.parse(uriText)
         assertTrue("Pending handoff flag was lost", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
         assertFalse("Backgrounded preview must not be restored as playing", preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+        assertTrue(
+            "Intentional background resource release must not leave a stale decoder error",
+            preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+        )
         assertPersistedReadGrant(uri)
 
         val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS, 0L)

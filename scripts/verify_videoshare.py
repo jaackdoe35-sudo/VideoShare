@@ -186,9 +186,16 @@ def main() -> int:
             "PlayerView uses TextureView for transformed full-screen rendering")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
             "Black cover is removed after the first rendered frame")
-    require("controller?.pause()" in activity and "detachPlayerSurface()" in activity and
+    require("controller?.stop()" in activity and "detachPlayerSurface()" in activity and
             "override fun onPause()" in activity,
-            "Backgrounding pauses preview playback and restores the black standby cover")
+            "Backgrounding stops preview playback, releases decoder resources and restores the black standby cover")
+    require("activeController.playbackState == Player.STATE_IDLE" in activity and
+            "activeController.prepare()" in activity,
+            "Foreground handoff re-prepares the retained playlist after background resource release")
+    require("Player.STATE_IDLE" in workflow_test and
+            "background stop releases decoder resources while preserving the selected playlist" in workflow_test and
+            "background stop releases decoder resources but retains the playlist" in process_test,
+            "Instrumentation verifies background resource release and successful foreground recovery")
 
     require("class PlaybackService : MediaSessionService()" in service_source,
             "PlaybackService extends MediaSessionService")

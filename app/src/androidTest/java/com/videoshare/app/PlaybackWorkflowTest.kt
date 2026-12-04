@@ -33,7 +33,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Emulator integration tests for the selected-video / foreground-handoff workflow. */
-@OptIn(UnstableApi::class)
+@UnstableApi
 @RunWith(AndroidJUnit4::class)
 class PlaybackWorkflowTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -254,19 +254,35 @@ class PlaybackWorkflowTest {
                     coverVisibility(scenario) == View.GONE
             }
 
-            armForegroundReturn(scenario)
+            scenario.moveToState(Lifecycle.State.STARTED)
+            await("background stop releases decoder resources while preserving the selected playlist", timeoutMs = 8_000L) {
+                !isPlaying(scenario) &&
+                    playbackState(scenario) == Player.STATE_IDLE &&
+                    mediaItemCount(scenario) == 1
+            }
+            assertTrue(
+                "Leaving VideoShare must keep the delayed handoff armed",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
+            assertTrue(
+                "Releasing background decoder resources must not record a playback error",
+                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+            )
             scenario.onActivity { activity ->
                 val controller = field(activity, "controller") as MediaController
-                assertFalse("Leaving VideoShare must pause the local preview", controller.isPlaying)
+                assertFalse("Leaving VideoShare must stop the local preview", controller.isPlaying)
+                assertEquals(Player.STATE_IDLE, controller.playbackState)
+                assertEquals(1, controller.mediaItemCount)
                 assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
                 assertFalse(field(activity, "firstFrameRendered") as Boolean)
 
-                // A stale callback while paused must not uncover the standby screen.
+                // A stale callback while stopped must not uncover the standby screen.
                 val listener = field(activity, "playerListener") as Player.Listener
                 listener.onRenderedFirstFrame()
                 assertFalse(field(activity, "firstFrameRendered") as Boolean)
                 assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
             }
+            scenario.moveToState(Lifecycle.State.RESUMED)
 
             await("handoff playback starts and its new first frame reveals the video", timeoutMs = 8_000L) {
                 isPlaying(scenario) && scenarioField<Boolean>(scenario, "firstFrameRendered") &&
