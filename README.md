@@ -22,7 +22,7 @@ To select another video, use Android Back to return to the single **Choose video
 - `MainActivity` owns only the display surface and the video-selection/handoff flow.
 - `PlaybackService` owns ExoPlayer and a Media3 `MediaSession`. Playback is therefore not tied to the Activity instance.
 - Media3 promotes the service to a foreground media-playback service while playback is active and supplies the media-session notification.
-- Media3's default `onTaskRemoved` behavior keeps an ongoing foreground playback session running when the app is dismissed from Recents.
+- The current Activity lifecycle pauses playback in `onPause()`, including when the app is backgrounded or dismissed from Recents. The service owns the player, but this implementation does **not** promise continued playback after the Activity leaves the foreground.
 - The service records the selected URI, playback position and play state approximately once per second.
 - The service includes Media3's sticky-service recovery path for eligible crashes. CI verifies that the selected URI, read grant and boot-aware pending handoff survive a target-app force-stop, and that a fresh Activity launch waits three seconds before restarting the video from the beginning. This does not independently prove Android automatically restarts the foreground service after an arbitrary process crash.
 - The Activity reconnects to the existing media session after recreation rather than creating a second player.
@@ -46,7 +46,7 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 
 A successful APK build proves packaging and manifest configuration, not end-to-end screen-sharing behavior. Use the [device acceptance test plan](docs/DEVICE_ACCEPTANCE_TESTS.md).
 
-CI run [#493](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47095079565) passed on commit `89293601fbf06b213d71f4badfe760a564e5ed3b`. The dependency refresh also passed full CI in [run #494](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47103090773) on commit `204483eb561378ce0122215b379b13f9692b18c6`: source verification, unit tests, Android lint, debug and instrumentation APK builds, all 18 emulator instrumentation tests, merged-manifest permission allowlist, APK signature verification and artifact uploads.
+Earlier CI runs #493 and #494 passed on their respective historical commits; they do not validate the current branch head. The latest audited run, [#510](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47252213803) on commit `9813dda7ad8eff14ee428b2c1b02201da6d481a4`, passed source verification, unit tests, lint, APK assembly and APK package/signature verification, but the process-recovery instrumentation test failed while navigating Android's document picker after a Pixel Launcher ANR. A subsequent picker-test recovery change is under validation.
 
 The automated source checks run before the APK build:
 
