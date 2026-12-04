@@ -130,14 +130,7 @@ internal object TestDocumentsPicker {
             // a system-owned "Viewing full screen" confirmation above the
             // resumed app. In that state currentPackageName is "android",
             // even though the Activity underneath is already VideoShare.
-            val immersiveTitle = device.findObject(By.res("android:id/immersive_cling_title"))
-            val immersiveDismiss = device.findObject(By.res("android:id/ok"))
-            if (!immersivePromptDismissed &&
-                immersiveTitle?.text == "Viewing full screen" &&
-                immersiveDismiss != null && immersiveDismiss.isEnabled
-            ) {
-                Log.d(TAG, "Dismissing Android's first-use immersive-mode confirmation")
-                immersiveDismiss.click()
+            if (!immersivePromptDismissed && dismissFirstUseImmersivePrompt(device)) {
                 immersivePromptDismissed = true
                 SystemClock.sleep(100L)
                 continue
@@ -172,6 +165,24 @@ internal object TestDocumentsPicker {
                 ", immersive prompt dismissed=" + immersivePromptDismissed +
                 ". Current picker hierarchy:\n" + snapshot
         )
+    }
+
+    /**
+     * Dismiss Android's one-time immersive-mode confirmation when it overlays
+     * the resumed app. This is a system-owned confirmation, not an app dialog.
+     */
+    fun dismissFirstUseImmersivePrompt(device: UiDevice): Boolean {
+        val title = device.findObject(By.res("com.android.systemui:id/immersive_cling_title"))
+            ?: device.findObject(By.res("android:id/immersive_cling_title"))
+        if (title?.text != "Viewing full screen") return false
+
+        val dismiss = device.findObject(By.res("com.android.systemui:id/ok"))
+            ?: device.findObject(By.res("android:id/ok"))
+        if (dismiss == null || !dismiss.isEnabled) return false
+
+        Log.d(TAG, "Dismissing Android's first-use immersive-mode confirmation")
+        dismiss.click()
+        return true
     }
 
     /**
