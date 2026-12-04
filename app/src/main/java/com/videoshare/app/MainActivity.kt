@@ -335,6 +335,11 @@ class MainActivity : Activity() {
 
             startCommandIssued = true
             activeController.seekTo(0L)
+            // Consume the pending handoff before asking the service to play.
+            // PlaybackService polls pending state to stop background playback;
+            // leaving the flag true until the asynchronous isPlaying callback
+            // arrives could make that poll stop a valid foreground start.
+            clearPendingPlaybackStart()
             activeController.play()
             handler.removeCallbacks(playbackStartWatchdog)
             handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
