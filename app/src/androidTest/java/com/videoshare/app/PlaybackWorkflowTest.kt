@@ -460,20 +460,32 @@ class PlaybackWorkflowTest {
                 preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             )
 
-            var serviceStillPlaying = false
-            val service = PlaybackService.activeInstanceForTesting
-            if (service != null) {
-                val player = PlaybackService::class.java
-                    .getDeclaredField("player")
-                    .apply { isAccessible = true }
-                    .get(service) as ExoPlayer
-                instrumentation.runOnMainSync {
-                    serviceStillPlaying = player.isPlaying
-                }
+            val service = requireNotNull(PlaybackService.activeInstanceForTesting) {
+                "PlaybackService must remain alive while its foreground player is stopped"
+            }
+            val player = PlaybackService::class.java
+                .getDeclaredField("player")
+                .apply { isAccessible = true }
+                .get(service) as ExoPlayer
+            var serviceStillPlaying = true
+            var servicePlaybackState = Player.STATE_IDLE
+            instrumentation.runOnMainSync {
+                serviceStillPlaying = player.isPlaying
+                servicePlaybackState = player.playbackState
             }
             assertFalse(
                 "Backgrounding after MediaController disconnection must stop service playback",
                 serviceStillPlaying
+            )
+            assertEquals(
+                "Service must release loaded decoder resources when its Activity controller is disconnected",
+                Player.STATE_IDLE,
+                servicePlaybackState
+            )
+            assertEquals(
+                "The service must retain the selected playlist for the next foreground handoff",
+                1,
+                player.mediaItemCount
             )
             assertFalse(
                 "A backgrounded preview must not be persisted as actively playing",
