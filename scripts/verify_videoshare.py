@@ -35,17 +35,6 @@ def main() -> int:
     app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
     require("targetSdk = 36" in app_gradle,
             "Application targets Android 16 / API 36")
-    require("OnBackInvokedDispatcher" in activity and
-            "registerOnBackInvokedCallback" in activity and
-            "unregisterOnBackInvokedCallback" in activity,
-            "Android 13+ system Back and predictive Back are handled with callback lifecycle cleanup")
-    require("WindowInsetsController" in activity and
-            "WindowInsets.Type.systemBars()" in activity and
-            "setDecorFitsSystemWindows(false)" in activity,
-            "Android 11+ immersive player uses WindowInsets APIs and edge-to-edge layout")
-    require("root.setOnApplyWindowInsetsListener" in activity and
-            "root.requestApplyInsets()" in activity,
-            "Chooser content reapplies system-bar insets when returning from fullscreen player")
     orientation_test = (ROOT / "app/src/androidTest/java/com/videoshare/app/MainActivityLaunchTest.kt").read_text(encoding="utf-8")
     require("SCREEN_ORIENTATION_PORTRAIT" in orientation_test,
             "Portrait-only orientation has an executable instrumentation assertion")
@@ -97,6 +86,17 @@ def main() -> int:
     root_gradle = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
     gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
     activity = (ROOT / "app/src/main/java/com/videoshare/app/MainActivity.kt").read_text(encoding="utf-8")
+    require("OnBackInvokedDispatcher" in activity and
+            "registerOnBackInvokedCallback" in activity and
+            "unregisterOnBackInvokedCallback" in activity,
+            "Android 13+ system Back and predictive Back are handled with callback lifecycle cleanup")
+    require("WindowInsetsController" in activity and
+            "WindowInsets.Type.systemBars()" in activity and
+            "setDecorFitsSystemWindows(false)" in activity,
+            "Android 11+ immersive player uses WindowInsets APIs and edge-to-edge layout")
+    require("root.setOnApplyWindowInsetsListener" in activity and
+            "root.requestApplyInsets()" in activity,
+            "Chooser content reapplies system-bar insets when returning from fullscreen player")
     service_source = (ROOT / "app/src/main/java/com/videoshare/app/PlaybackService.kt").read_text(encoding="utf-8")
     policy = (ROOT / "app/src/main/java/com/videoshare/app/HandoffPolicy.kt").read_text(encoding="utf-8")
     tests = (ROOT / "app/src/test/java/com/videoshare/app/HandoffPolicyTest.kt").read_text(encoding="utf-8")
