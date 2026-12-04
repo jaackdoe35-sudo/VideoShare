@@ -22,7 +22,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
@@ -391,12 +390,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(root)
-        playerView = PlayerView(this).apply {
-            useController = false
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        playerView = layoutInflater.inflate(R.layout.video_player, root, false) as PlayerView
+        playerView.apply {
             setBackgroundColor(Color.BLACK)
             setShutterBackgroundColor(Color.BLACK)
-            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
             isClickable = false
             isFocusable = false
         }
