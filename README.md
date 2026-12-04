@@ -26,7 +26,7 @@ To select another video, use Android Back to return to the single **Choose video
 - `MainActivity` owns the display surface and the video-selection/handoff flow.
 - `PlaybackService` owns ExoPlayer and a Media3 `MediaSession`. Playback is therefore not tied to the Activity instance.
 - Media3 promotes the service to a foreground media-playback service while playback is active and supplies the media-session notification.
-- The Activity pauses playback in `onPause()`, including when the app is backgrounded or dismissed from Recents. The service owns the player, but this implementation does **not** promise continued playback after the Activity leaves the foreground.
+- The Activity calls `stop()` on the player in `onPause()`, including when the app is backgrounded or dismissed from Recents. Media3 releases loaded playback/decoder resources while retaining the playlist; the foreground handoff explicitly calls `prepare()` again before starting playback. The service owns the player, but this implementation does **not** promise continued playback after the Activity leaves the foreground.
 - The service records the selected URI, playback position and play state approximately once per second.
 - The service includes Media3's sticky-service recovery path for eligible crashes. CI verifies that the selected URI, read grant and boot-aware pending handoff survive a target-app force-stop, and that a fresh Activity launch waits three seconds before restarting the video from the beginning. This does not independently prove Android automatically restarts the foreground service after an arbitrary process crash.
 - The Activity reconnects to the existing media session after recreation rather than creating a second player.
@@ -49,7 +49,7 @@ Before a long sharing session, configure VideoShare using the [Xiaomi / HyperOS 
 
 ## Verification
 
-The latest completed full PR validation for the player and test code is [run #47325611230](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47325611230), on commit `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6` (2026-12-04). It passed the source/manifest verifier, unit tests, Android lint, debug and instrumentation APK builds, API 35 emulator instrumentation, and APK package/manifest/signature verification. Instrumentation reported `OK (1 test)` for each process-recovery phase and `OK (18 tests)` for the remaining suite.
+The latest completed full validation before the decoder-lifecycle repair is [run #47325611230](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47325611230), on commit `eae3ee31a4f88c705a1891bd00d8506ac8b2a6e6` (2026-12-04). It passed source/manifest checks, unit tests, lint, APK builds, API 35 emulator instrumentation and APK verification. The API 36 run [#47340089905](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47340089905) then exposed a process-recovery failure associated with codec errors after the Activity was backgrounded. A targeted stop/re-prepare fix and regression assertions are now in commit `e6c3dce09800396384a8a7214fd7aeafd3c6c294`; its fresh CI run is pending. Do not treat the older passing run as verification of this repair.
 
 This is automated CI evidence only. It does not establish Redmi Note 14 4G / HyperOS compatibility, real WhatsApp screen sharing, recipient-side playback, echo behavior or long-duration stability. The detailed review and outstanding gates are recorded in [the 2026-12-04 audit](docs/VERIFICATION_AUDIT_2026-12-04.md).
 
@@ -59,7 +59,7 @@ The automated source checks run before the APK build:
 python3 scripts/verify_videoshare.py
 ```
 
-The Android APK is built with JDK 17, Android SDK 36, Build Tools 36.0.0 and Gradle 8.11.1.
+The Android APK is built with JDK 17, Android SDK 36, Build Tools 36.0.0 and Gradle 8.14.4.
 
 ## Release status
 
