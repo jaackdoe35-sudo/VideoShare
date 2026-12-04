@@ -48,9 +48,9 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 
 ## Verification
 
-The current branch is under automated verification in Draft PR #5. Recent commits lock the Activity to portrait, add an instrumentation assertion for that requirement, and exercise the invalid-media recovery action. Earlier runs #525–#527 failed on the initial invalid-media test assertion; the test was corrected and is being re-run. Do not treat those earlier failures as passing evidence.
+The current branch is under review in Draft PR #5. The latest PR validation, run [#537](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47259883725), passed on head commit `2c0dd91a4829bf5b9c2e83b611a7244df3a90e55` on 2026-12-04. It completed the source/manifest verifier, unit tests, Android lint, debug and instrumentation APK builds, the API 35 emulator instrumentation suite (process-recovery phases `OK (1 test)` each and remaining suite `OK (18 tests)`), and APK package/manifest/signature verification. Earlier runs #525–#527 failed on the initial invalid-media test assertion; that test was corrected and the current-head run passed.
 
-CI validates source and manifest rules, unit tests, lint, debug/instrumentation APK builds, emulator instrumentation, and APK package/signature verification. The latest current-head CI run must pass before the branch is marked automated-test complete.
+This is automated CI evidence only. It does not establish Redmi Note 14 4G / HyperOS compatibility, real WhatsApp screen sharing, recipient-side playback, echo behavior or long-duration stability.
 
 The automated source checks run before the APK build:
 
