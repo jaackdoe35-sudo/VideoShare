@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var playerView: PlayerView
     private lateinit var blackCover: View
     private lateinit var choosePanel: LinearLayout
+    private lateinit var chooseButton: Button
+    private var pickerLaunchInProgress = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val mainExecutor = Executor { command -> handler.post(command) }
@@ -811,8 +813,9 @@ class MainActivity : Activity() {
             setPadding(32, 32, 32, 32)
             setBackgroundColor(Color.BLACK)
         }
-        val chooseButton = Button(this).apply {
+        chooseButton = Button(this).apply {
             text = "Choose video"
+            contentDescription = "Choose video"
             setOnClickListener { chooseVideo() }
         }
         choosePanel.addView(chooseButton, LinearLayout.LayoutParams(-1, -2))
@@ -820,19 +823,47 @@ class MainActivity : Activity() {
     }
 
     private fun chooseVideo() {
+        if (pickerLaunchInProgress) return
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "video/*"
             addCategory(Intent.CATEGORY_OPENABLE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-        startActivityForResult(intent, REQUEST_VIDEO)
+        pickerLaunchInProgress = true
+        chooseButton.isEnabled = false
+        try {
+            startActivityForResult(intent, REQUEST_VIDEO)
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickerLaunchInProgress = false
+            chooseButton.isEnabled = true
+            showPickerUnavailableError()
+        } catch (_: SecurityException) {
+            pickerLaunchInProgress = false
+            chooseButton.isEnabled = true
+            showPickerUnavailableError()
+        }
+    }
+
+    private fun showPickerUnavailableError() {
+        AlertDialog.Builder(this)
+            .setTitle("Video picker unavailable")
+            .setMessage("Android could not open a document picker. Check that a file provider is available, then try again.")
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     @Deprecated("Retained for compatibility with the current Activity-based file picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_VIDEO || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (requestCode != REQUEST_VIDEO) return
+        pickerLaunchInProgress = false
+        chooseButton.isEnabled = true
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data
+        if (uri == null) {
+            showSelectionAccessError()
+            return
+        }
         val flags = data.flags
         if ((flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0 || (flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) == 0) {
             showSelectionAccessError()
@@ -962,6 +993,8 @@ class MainActivity : Activity() {
             }
             if (oldUri != null) releasePersistedReadPermission(oldUri)
         }
+        pickerLaunchInProgress = false
+        if (::chooseButton.isInitialized) chooseButton.isEnabled = true
         blackCover.visibility = View.GONE
         choosePanel.visibility = View.VISIBLE
         @Suppress("DEPRECATION")
