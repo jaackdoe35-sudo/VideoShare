@@ -48,9 +48,9 @@ Before a long sharing session, configure VideoShare using [the Xiaomi / HyperOS 
 
 ## Verification
 
-A successful APK build proves packaging and manifest configuration, not end-to-end screen-sharing behavior. Use the [device acceptance test plan](docs/DEVICE_ACCEPTANCE_TESTS.md).
+The current branch is under automated verification in Draft PR #5. Recent commits lock the Activity to portrait, add an instrumentation assertion for that requirement, and exercise the invalid-media recovery action. Earlier runs #525–#527 failed on the initial invalid-media test assertion; the test was corrected and is being re-run. Do not treat those earlier failures as passing evidence.
 
-Earlier CI runs #493 and #494 passed on their respective historical commits; they do not validate the current branch head. The latest audited run, [#510](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47252213803) on commit `9813dda7ad8eff14ee428b2c1b02201da6d481a4`, passed source verification, unit tests, lint, APK assembly and APK package/signature verification, but the process-recovery instrumentation test failed while navigating Android's document picker after a Pixel Launcher ANR. A subsequent picker-test recovery change is under validation.
+CI validates source and manifest rules, unit tests, lint, debug/instrumentation APK builds, emulator instrumentation, and APK package/signature verification. The latest current-head CI run must pass before the branch is marked automated-test complete.
 
 The automated source checks run before the APK build:
 
