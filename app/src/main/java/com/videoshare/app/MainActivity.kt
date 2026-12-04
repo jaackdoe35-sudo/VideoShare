@@ -428,17 +428,6 @@ class MainActivity : Activity() {
         }
         root.addView(blackCover, FrameLayout.LayoutParams(-1, -1))
         buildChooseScreen()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            root.setOnApplyWindowInsetsListener { view, insets ->
-                val systemBars = insets.getInsets(WindowInsets.Type.systemBars())
-                if (choosePanel.visibility == View.VISIBLE) {
-                    view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
-                } else {
-                    view.setPadding(0, 0, 0, 0)
-                }
-                insets
-            }
-        }
         selectedUri = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
             ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         videoPrepared = selectedUri != null
@@ -844,6 +833,18 @@ class MainActivity : Activity() {
             setPadding(32, 32, 32, 32)
             setBackgroundColor(Color.BLACK)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            choosePanel.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(
+                    maxOf(32, bars.left + 16),
+                    maxOf(32, bars.top + 16),
+                    maxOf(32, bars.right + 16),
+                    maxOf(32, bars.bottom + 16)
+                )
+                insets
+            }
+        }
         chooseButton = Button(this).apply {
             text = "Choose video"
             contentDescription = "Choose video"
@@ -955,8 +956,6 @@ class MainActivity : Activity() {
         handoffResumeElapsedMs = null
         detachPlayerSurface()
         blackCover.visibility = View.VISIBLE
-        root.setPadding(0, 0, 0, 0)
-        root.requestApplyInsets()
         selectedUri = uri
         videoPrepared = true
         playbackStarted = false
@@ -1031,7 +1030,7 @@ class MainActivity : Activity() {
         blackCover.visibility = View.GONE
         choosePanel.visibility = View.VISIBLE
         showSystemBars()
-        root.requestApplyInsets()
+        choosePanel.requestApplyInsets()
     }
 
     private fun schedulePlaybackIfArmed() {
