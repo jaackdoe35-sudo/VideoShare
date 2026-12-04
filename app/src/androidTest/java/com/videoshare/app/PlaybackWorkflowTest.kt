@@ -172,6 +172,10 @@ class PlaybackWorkflowTest {
                     (field(activity, "playerView") as androidx.media3.ui.PlayerView).resizeMode
                 )
                 assertTrue(
+                    "Full-screen zoom rendering must use TextureView so the cropped frame remains clipped to the player viewport",
+                    (field(activity, "playerView") as androidx.media3.ui.PlayerView).videoSurfaceView is android.view.TextureView
+                )
+                assertTrue(
                     "Active preview playback must keep the display awake",
                     activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
                 )
