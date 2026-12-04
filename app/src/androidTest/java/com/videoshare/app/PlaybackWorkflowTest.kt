@@ -412,7 +412,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun invalidMediaErrorChooseAnotherActionClearsSelectionAndReturnsToChooseScreen() {
+    fun invalidMediaErrorWithoutPersistedGrantLaunchesPickerAndClearsSelection() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             val missing = Uri.fromFile(File(targetContext.cacheDir, MISSING_FIXTURE_NAME))
@@ -428,22 +428,31 @@ class PlaybackWorkflowTest {
             scenario.onActivity { activity ->
                 val dialog = field(activity, "playbackErrorDialog") as AlertDialog
                 assertTrue("Playback error dialog should be visible", dialog.isShowing)
-                dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
-
-                assertNull(
-                    "Choosing another video must clear the failed URI",
-                    preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-                )
+                val chooseButton = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
                 assertEquals(
-                    "Choosing another video must return to the choose screen",
+                    "A file URI without a persisted document grant must offer Choose video, not Retry",
+                    "Choose video",
+                    chooseButton.text.toString()
+                )
+                chooseButton.performClick()
+            }
+
+            await("choosing a replacement clears the failed URI") {
+                preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null) == null
+            }
+            assertTrue(
+                "Choosing a replacement must clear the saved playback error",
+                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+            )
+            scenario.onActivity { activity ->
+                assertEquals(
+                    "The chooser screen must remain underneath the system document picker",
                     View.VISIBLE,
                     (field(activity, "choosePanel") as View).visibility
                 )
-                assertTrue(
-                    "Choosing another video must clear the saved playback error",
-                    preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
-                )
             }
+            // Close the system document picker opened by the Choose video action.
+            UiDevice.getInstance(instrumentation).pressBack()
         }
     }
 
