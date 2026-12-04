@@ -498,13 +498,15 @@ class PlaybackWorkflowTest {
     fun systemDocumentPickerGrantsPersistableReadAccessAndPreparesVideo() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
-            scenario.onActivity { activity ->
-                val chooseVideo = MainActivity::class.java
-                    .getDeclaredMethod("chooseVideo").apply { isAccessible = true }
-                chooseVideo.invoke(activity)
-            }
-
             val device = UiDevice.getInstance(instrumentation)
+            val chooseButton = device.wait(
+                androidx.test.uiautomator.Until.findObject(
+                    androidx.test.uiautomator.By.desc("Choose video")
+                ),
+                5_000L
+            )
+            assertNotNull("Visible Choose video control was not available", chooseButton)
+            chooseButton!!.click()
             TestDocumentsPicker.selectVideoFixture(device)
 
             await("picker returns a selected document URI", timeoutMs = 10_000L) {
