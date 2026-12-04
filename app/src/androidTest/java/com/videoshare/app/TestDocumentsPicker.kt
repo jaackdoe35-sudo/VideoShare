@@ -63,10 +63,18 @@ internal object TestDocumentsPicker {
             )
         )
 
-        val fixture = device.wait(
-            Until.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME)),
-            PICKER_TIMEOUT_MS
-        )
+        // The hosted Pixel emulator can show a launcher ANR dialog after
+        // DocumentsUI opens a provider root. Recover that exact transient
+        // system dialog while waiting; a single blocking UiDevice.wait()
+        // would otherwise time out behind the overlay without giving the
+        // launcher a chance to recover.
+        val fixtureDeadline = SystemClock.elapsedRealtime() + PICKER_TIMEOUT_MS
+        var fixture: UiObject2? = null
+        while (SystemClock.elapsedRealtime() < fixtureDeadline && fixture == null) {
+            recoverKnownLauncherAnr(device)
+            fixture = device.findObject(By.text(TestDocumentsProviderRuntime.FIXTURE_NAME))
+            if (fixture == null) SystemClock.sleep(200L)
+        }
         if (fixture == null) {
             val hierarchyFile: File = File(
                 InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
@@ -105,6 +113,7 @@ internal object TestDocumentsPicker {
         var immersivePromptDismissed = false
 
         while (SystemClock.elapsedRealtime() < deadline) {
+            recoverKnownLauncherAnr(device)
             if (device.currentPackageName == targetPackage) {
                 Log.d(TAG, "DocumentsUI returned the selected document to $targetPackage")
                 return
@@ -166,11 +175,19 @@ internal object TestDocumentsPicker {
      * fails with its captured hierarchy.
      */
     private fun recoverKnownLauncherAnr(device: UiDevice) {
-        val title = device.findObject(By.res("android:id/alertTitle"))?.text
+        val title = try {
+            device.findObject(By.res("android:id/alertTitle"))?.text
+        } catch (_: StaleObjectException) {
+            null
+        }
         if (title != "Pixel Launcher isn't responding") return
 
-        val waitButton = device.findObject(By.res("android:id/aerr_wait"))
-            ?: device.findObject(By.text("Wait"))
+        val waitButton = try {
+            device.findObject(By.res("android:id/aerr_wait"))
+                ?: device.findObject(By.text("Wait"))
+        } catch (_: StaleObjectException) {
+            null
+        }
         if (waitButton != null && waitButton.isEnabled) {
             Log.w(TAG, "Hosted emulator launcher is unresponsive; selecting Wait and retrying picker discovery")
             waitButton.click()
