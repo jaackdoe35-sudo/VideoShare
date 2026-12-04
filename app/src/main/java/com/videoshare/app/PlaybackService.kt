@@ -219,7 +219,13 @@ class PlaybackService : MediaSessionService() {
             hasPersistedReadGrant = hasPersistedReadGrant
         )
         player.setMediaItem(MediaItem.fromUri(uri), position)
-        player.prepare()
+        // A pending handoff belongs to a backgrounded Activity. Keep the
+        // playlist but do not allocate decoder resources until MainActivity
+        // returns to the foreground and issues the delayed prepare/play.
+        val savedPlaybackError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
+        if (!pendingHandoff && savedPlaybackError.isNullOrBlank()) {
+            player.prepare()
+        }
     }
 
     private fun isCurrentSelection(): Boolean {
