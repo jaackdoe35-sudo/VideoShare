@@ -439,6 +439,43 @@ class PlaybackWorkflowTest {
     }
 
     @Test
+    fun repeatedPendingHandoffStopsPlaybackEvenWhenFlagWasAlreadyTrue() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitController(scenario)
+            prepareSelectedVideo(scenario)
+            await("preview starts before repeated handoff") { isPlaying(scenario) }
+
+            scenario.onActivity { activity ->
+                val controller = requireNotNull(controller(activity))
+                controller.pause()
+                controller.play()
+            }
+            await("preview resumes before handoff is re-armed") { isPlaying(scenario) }
+
+            assertTrue(
+                "The first background transition must arm the handoff",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
+            scenario.onActivity { activity ->
+                controller(activity)?.pause()
+            }
+            await("service stops after repeated pending handoff", 4_000L) {
+                val service = PlaybackService.activeInstanceForTesting ?: return@await false
+                val player = PlaybackService::class.java
+                    .getDeclaredField("player")
+                    .apply { isAccessible = true }
+                    .get(service) as ExoPlayer
+                var state = Player.STATE_BUFFERING
+                instrumentation.runOnMainSync {
+                    state = player.playbackState
+                }
+                state == Player.STATE_IDLE &&
+                    !preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
+            }
+        }
+    }
+
+    @Test
     fun backgroundingAfterControllerDisconnectStopsTheServicePlayer() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
