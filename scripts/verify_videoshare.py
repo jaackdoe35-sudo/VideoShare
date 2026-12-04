@@ -158,8 +158,13 @@ def main() -> int:
             "Service cannot overwrite a newer Activity selection with an old player checkpoint")
     require("KEY_CONNECTION_ERROR" in activity and "showPendingConnectionErrorIfNeeded()" in activity,
             "Exhausted service-connection errors survive lifecycle pauses and are surfaced on resume")
-    require("useController = false" in activity,
-            "Player controls are disabled")
+    player_layout = ET.parse(ROOT / "app/src/main/res/layout/video_player.xml").getroot()
+    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}use_controller") == "false",
+            "Player controls are disabled in the inflated PlayerView layout")
+    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}resize_mode") == "zoom",
+            "PlayerView uses zoom cropping for full-screen rendering")
+    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}surface_type") == "texture_view",
+            "PlayerView uses TextureView for transformed full-screen rendering")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
             "Black cover is removed after the first rendered frame")
     require("controller?.pause()" in activity and "detachPlayerSurface()" in activity and
