@@ -147,3 +147,18 @@ The later documentation-only commits update the README and audit records. PR run
 **Release readiness:** **NOT READY** until the device and WhatsApp acceptance gates, automatic service-restart behavior and release-build gates are verified.
 
 PR #5 remains OPEN and DRAFT. No merge was performed.
+
+## 8. Follow-up: API 36 process-recovery failure and decoder lifecycle repair
+
+The audit snapshot above predates the API 36 regression and must not be treated as the current verification result.
+
+- Run [#47340089905](https://github.com/jaackdoe35-sudo/VideoShare/actions/runs/47340089905) failed `PlaybackProcessDeathRecoveryTest.verifyPendingHandoffAfterExternalProcessDeath` at the foreground-handoff timer assertion.
+- The attached emulator log shows the app was frozen while a MediaCodec H.264 decoder was active. Binder calls then failed against the frozen process, Media3 emitted a video codec error, and the persisted error state prevented the next foreground handoff. The trace establishes this sequence on the API 36 emulator; it does not prove the same failure occurs on a Redmi device.
+- The production Activity previously called `pause()` in `onPause()`, leaving loaded media/decoder resources allocated while the process was backgrounded.
+- Commit [e6c3dce](https://github.com/jaackdoe35-sudo/VideoShare/commit/e6c3dce09800396384a8a7214fd7aeafd3c6c294) changes the background transition to call Media3 `stop()`, retaining the playlist while releasing loaded playback resources. The delayed foreground handoff now calls `prepare()` when the controller is in `Player.STATE_IDLE`, before seeking and starting playback.
+- Instrumentation now asserts that backgrounding moves the player to `STATE_IDLE`, retains the one selected media item, leaves the handoff pending, does not persist a playback error, and successfully starts after foreground return. The two-phase process-death test includes the same resource-release assertions.
+- The workflow's Gradle version was raised to 8.14.4 and GitHub Actions dependencies were pinned to immutable commit SHAs. This is a maintenance/supply-chain improvement, not evidence that the app's security posture is otherwise complete.
+
+**Verification status of the repair:** CI is pending for commit `e6c3dce09800396384a8a7214fd7aeafd3c6c294`. No successful build or emulator result for this commit is claimed here. The local execution environment does not have Gradle or an Android SDK installed, so no local Android compilation or emulator run was possible.
+
+The current branch is not release-ready until the new CI run passes and the physical-device / WhatsApp acceptance tests are completed. PR #5 must remain OPEN and DRAFT.
