@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var startCommandIssued = false
     private var activityResumed = false
     private var activityStarted = false
+    // Keep the TextureView attached while intentionally paused at 0:00 in the background.
+    private var retainSurfaceWhileBackgroundPaused = false
     private var connectionAttempts = 0
     private var connectionErrorDetail: String? = null
     private var handoffResumeElapsedMs: Long? = null
@@ -202,7 +204,7 @@ class MainActivity : Activity() {
             } else if (boundController.playWhenReady != true) {
                 startCommandIssued = false
                 cancelFirstFrameWatchdog()
-                detachPlayerSurface()
+                if (!retainSurfaceWhileBackgroundPaused) detachPlayerSurface()
             }
         }
 
@@ -238,7 +240,7 @@ class MainActivity : Activity() {
                 preferences.edit()
                     .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
                     .apply()
-                detachPlayerSurface()
+                if (!retainSurfaceWhileBackgroundPaused) detachPlayerSurface()
             }
         }
         }
@@ -471,6 +473,7 @@ class MainActivity : Activity() {
             connectionErrorDetail = preferences.getString(PlaybackStateStore.KEY_CONNECTION_ERROR, null)
         }
         showPendingConnectionErrorIfNeeded()
+        resumePlaybackAfterBackgroundIfNeeded()
 
         if (videoPrepared && !playbackStarted) {
             val pending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
@@ -488,24 +491,112 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityResumed = false
-
-        // Android app-screen sharing captures this Activity's window while the
-        // Activity may be paused/stopped on the local display. Stopping the
-        // player, covering it with black, or detaching its output here blanks
-        // the exact window WhatsApp is sharing. Keep the service player and
-        // PlayerView surface connected until the user explicitly clears the
-        // selected video or this Activity is actually destroyed.
+        // onPause can also be caused by transient overlays and focus changes.
+        // Wait for onStop before treating the selected app as backgrounded.
         super.onPause()
     }
 
     override fun onStop() {
         activityStarted = false
         handler.removeCallbacks(retryControllerConnection)
-
-        // Do not stop playback or detach the surface here. A selected app can
-        // remain a MediaProjection capture target while it is not foregrounded.
-        // The playback foreground service owns decoding across this lifecycle.
+        pausePlaybackForBackground()
         super.onStop()
+    }
+
+    /**
+     * Pause and rewind only after the Activity is no longer visible. The service
+     * keeps the prepared player and TextureView surface alive; stopping/releasing
+     * the decoder here previously caused blank app-window capture and timeouts.
+     */
+    private fun pausePlaybackForBackground() {
+        if (!videoPrepared) return
+        val activeController = controller?.takeIf { it.isConnected }
+        val shouldResume = activeController?.let { it.isPlaying || it.playWhenReady }
+            ?: preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+        if (!shouldResume) return
+
+        retainSurfaceWhileBackgroundPaused = true
+        startCommandIssued = false
+        handler.removeCallbacks(playbackStartWatchdog)
+        cancelFirstFrameWatchdog()
+        preferences.edit()
+            .putBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, true)
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+            .apply()
+
+        if (activeController != null) {
+            try {
+                activeController.pause()
+                activeController.seekTo(0L)
+            } catch (error: Exception) {
+                // The service also observes KEY_RESUME_AFTER_BACKGROUND and
+                // pauses/rewinds on its own looper if this controller is stale.
+                scheduleControllerRetry(error)
+            }
+        }
+    }
+
+    /**
+     * Android launches/brings the selected app to the foreground when the user
+     * chooses it in the single-app share picker. That lifecycle return is the
+     * available signal; Android does not identify WhatsApp to the target app.
+     */
+    private fun resumePlaybackAfterBackgroundIfNeeded() {
+        if (!activityResumed || !videoPrepared ||
+            !preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false) ||
+            !preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank() ||
+            !connectionErrorDetail.isNullOrBlank()
+        ) return
+
+        val uri = selectedUri ?: return
+        var activeController = controller
+        if (activeController != null && !activeController.isConnected) {
+            removePlayerListener(activeController)
+            controller = null
+            val staleFuture = controllerFuture
+            controllerFuture = null
+            if (staleFuture != null) {
+                try { MediaController.releaseFuture(staleFuture) } catch (_: Exception) { }
+            }
+            activeController = null
+        }
+        if (activeController == null) {
+            connectPlaybackService()
+            return
+        }
+
+        try {
+            val currentUri = activeController.currentMediaItem
+                ?.localConfiguration?.uri?.toString()
+            if (currentUri != uri.toString()) {
+                activeController.setMediaItem(MediaItem.fromUri(uri))
+                activeController.prepare()
+            } else if (activeController.playbackState == Player.STATE_IDLE) {
+                activeController.prepare()
+            } else {
+                activeController.seekTo(0L)
+            }
+
+            if (playerView.player !== activeController) {
+                blackCover.visibility = View.VISIBLE
+                firstFrameRendered = false
+            }
+            retainSurfaceWhileBackgroundPaused = false
+            playbackStarted = false
+            startCommandIssued = true
+            preferences.edit()
+                .putBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
+                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+                .apply()
+            activeController.play()
+            attachPlayerSurface()
+            handler.removeCallbacks(playbackStartWatchdog)
+            handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
+        } catch (error: Exception) {
+            handleControllerCommandFailure(activeController, error)
+        }
     }
 
     private fun connectPlaybackService() {
@@ -541,6 +632,7 @@ class MainActivity : Activity() {
                     retryCurrentVideo()
                 } else {
                     restoreScreenFromSavedSelection(connectedController)
+                    resumePlaybackAfterBackgroundIfNeeded()
                     schedulePlaybackIfArmed()
                 }
             } catch (error: Exception) {
@@ -929,6 +1021,7 @@ class MainActivity : Activity() {
             .putString(PlaybackStateStore.KEY_VIDEO_URI, uri.toString())
             .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
             .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
             .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
@@ -967,6 +1060,7 @@ class MainActivity : Activity() {
                 .remove(PlaybackStateStore.KEY_VIDEO_URI)
                 .remove(PlaybackStateStore.KEY_POSITION_MS)
                 .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                .putBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
                 .putBoolean(PlaybackStateStore.KEY_PENDING_START, false)
                 .remove(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS)
                 .remove(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT)
