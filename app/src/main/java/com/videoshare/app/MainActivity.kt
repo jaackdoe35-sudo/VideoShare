@@ -514,7 +514,8 @@ class MainActivity : Activity() {
         // drained. Binding with an Activity context lets Activity destruction
         // implicitly unbind first, so Media3's later explicit unbind can crash
         // with "Service not registered". Keep the binding on the application
-        // context; the controller is still explicitly released from onStop().
+        // context; the controller is explicitly released from onDestroy(), not
+        // onStop(), so the app-sharing window can retain its video output.
         val appContext = applicationContext
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token)
