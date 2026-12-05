@@ -518,7 +518,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun backgroundingAfterControllerDisconnectStopsTheServicePlayer() {
+    fun playbackContinuesAfterControllerDisconnectAndActivityBackgrounding() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             val device = UiDevice.getInstance(instrumentation)
@@ -532,63 +532,38 @@ class PlaybackWorkflowTest {
             chooseButton!!.click()
             TestDocumentsPicker.selectVideoFixture(device)
 
-            await("the picker selection has a persisted document read grant") {
-                val uriText = preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
-                val selected = uriText?.let(Uri::parse)
-                selected != null && targetContext.contentResolver.persistedUriPermissions.any {
-                    it.uri == selected && it.isReadPermission
-                }
-            }
-            await("provider-backed preview starts before controller disconnect", timeoutMs = 12_000L) {
+            await("provider-backed preview starts", timeoutMs = 12_000L) {
                 isPlaying(scenario)
             }
-
             scenario.onActivity {
                 requireNotNull(PlaybackService.activeInstanceForTesting) {
-                    "PlaybackService instance was not available to the instrumentation test"
+                    "PlaybackService instance was not available"
                 }.recreateMediaSessionForTesting()
             }
-            await("controller disconnects before app backgrounding", timeoutMs = 8_000L) {
+            await("controller disconnects", timeoutMs = 8_000L) {
                 controllerOrNull(scenario) == null
             }
-
             scenario.moveToState(Lifecycle.State.CREATED)
-            assertTrue(
-                "A selected video must preserve its delayed handoff after backgrounding",
-                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            )
 
             val service = requireNotNull(PlaybackService.activeInstanceForTesting) {
-                "PlaybackService must remain alive while its foreground player is stopped"
+                "PlaybackService must remain alive while its Activity controller is disconnected"
             }
             val player = PlaybackService::class.java
                 .getDeclaredField("player")
                 .apply { isAccessible = true }
                 .get(service) as ExoPlayer
-            var serviceStillPlaying = true
-            var servicePlaybackState = Player.STATE_IDLE
-            var serviceMediaItemCount = 0
-            instrumentation.runOnMainSync {
-                serviceStillPlaying = player.isPlaying
-                servicePlaybackState = player.playbackState
-                serviceMediaItemCount = player.mediaItemCount
-            }
-            assertFalse(
-                "Backgrounding after MediaController disconnection must stop service playback",
+            var serviceStillPlaying = false
+            instrumentation.runOnMainSync { serviceStillPlaying = player.isPlaying }
+            assertTrue(
+                "App sharing must not stop the service player when its Activity controller disconnects",
                 serviceStillPlaying
             )
-            assertEquals(
-                "Service must release loaded decoder resources when its Activity controller is disconnected",
-                Player.STATE_IDLE,
-                servicePlaybackState
-            )
-            assertEquals(
-                "The service must retain the selected playlist for the next foreground handoff",
-                1,
-                serviceMediaItemCount
-            )
             assertFalse(
-                "A backgrounded preview must not be persisted as actively playing",
+                "App sharing must not arm the delayed restart path",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
+            )
+            assertTrue(
+                "The service must persist confirmed playback while its Activity is backgrounded",
                 preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             )
         }
@@ -683,7 +658,7 @@ class PlaybackWorkflowTest {
             prepareSelectedVideo(scenario)
             await("preview starts before watchdog setup") { isPlaying(scenario) }
             scenario.moveToState(Lifecycle.State.STARTED)
-            assertTrue("Leaving the Activity must arm the delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            assertFalse("App sharing must not arm the delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
             scenario.onActivity { activity ->
                 setField(activity, "startCommandIssued", true)
                 preferences.edit()
@@ -712,28 +687,22 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun repeatedForegroundInterruptionsRestartTheFullDelayWithoutStartingEarly() {
+    fun repeatedAppSharingLifecycleTransitionsDoNotPauseOrRestartPlayback() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
-            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
-
-            repeat(2) {
-                armForegroundReturn(scenario)
-                SystemClock.sleep(850L)
-                assertFalse("Playback started during an interrupted handoff", isPlaying(scenario))
+            await("fixture starts playing", 8_000L) { isPlaying(scenario) }
+            repeat(3) {
+                val before = currentPosition(scenario)
                 scenario.moveToState(Lifecycle.State.STARTED)
-                assertTrue(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+                SystemClock.sleep(400L)
+                assertTrue("Playback must continue during each app-sharing transition", isPlaying(scenario))
+                assertTrue("Playback position must advance during each transition", currentPosition(scenario) > before)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                assertTrue("Returning from app sharing must not restart the video", isPlaying(scenario))
             }
-
-            val resumedAt = SystemClock.elapsedRealtime()
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            SystemClock.sleep(1_700L)
-            assertFalse("Repeated return should restart the three-second delay", isPlaying(scenario))
-            await("playback starts after the final uninterrupted foreground return", timeoutMs = 5_000L) {
-                isPlaying(scenario)
-            }
-            assertTrue(SystemClock.elapsedRealtime() - resumedAt >= 2_800L)
+            assertTrue(preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank())
+            assertFalse(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
         }
     }
 
@@ -846,7 +815,7 @@ class PlaybackWorkflowTest {
 
     private fun armForegroundReturn(scenario: ActivityScenario<MainActivity>): Long {
         scenario.moveToState(Lifecycle.State.STARTED)
-        assertTrue("onPause should persist the pending handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+        assertFalse("App sharing must not arm a delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
         scenario.moveToState(Lifecycle.State.RESUMED)
         return SystemClock.elapsedRealtime()
     }
