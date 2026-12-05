@@ -255,11 +255,11 @@ def main() -> int:
     require("playbackServiceUsesCapturableReducedVolumeMovieAudio" in workflow_test and
             "audioPolicyUsesInitialAttenuationAndAvoidsAudioFocusRequests" in tests,
             "Audio configuration has instrumentation and unit test coverage")
-    require("prepareActivePlaybackForExternalProcessDeath" in process_test and
+    require("preparePausedPlaybackForExternalProcessDeath" in process_test and
             "verifyPlaybackAfterExternalProcessDeath" in process_test and
-            "prepareActivePlaybackForExternalProcessDeath" in process_script and
+            "preparePausedPlaybackForExternalProcessDeath" in process_script and
             "verifyPlaybackAfterExternalProcessDeath" in process_script,
-            "Process-death harness verifies recovery of confirmed active playback")
+            "Process-death harness verifies paused background state and foreground recovery")
     require("api-level: 36" in workflow,
             "Android instrumentation runs on API 36 / Android 16")
     require("success() && steps.verify_apk.outcome == 'success'" in workflow and
