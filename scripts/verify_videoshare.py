@@ -182,25 +182,25 @@ def main() -> int:
             "Player controls are disabled in the inflated PlayerView layout")
     require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}resize_mode") == "zoom",
             "PlayerView uses zoom cropping for full-screen rendering")
-    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}surface_type") == "surface_view",
-            "PlayerView uses SurfaceView for hardware video rendering")
-    require(".setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)" in service_source,
-            "MediaCodec is explicitly configured to crop video to fill without stretching")
-    require("Rendered surface must preserve source proportions" in workflow_test and
-            "C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING" in workflow_test,
-            "Instrumentation verifies decoder crop mode and measured source-to-surface aspect ratio")
+    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}surface_type") == "texture_view",
+            "PlayerView uses TextureView so video remains in the app window capture hierarchy")
+    require("videoSurface is android.view.TextureView" in workflow_test,
+            "Instrumentation verifies capture-friendly TextureView output")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
             "Black cover is removed after the first rendered frame")
-    require("controller?.stop()" in activity and "detachPlayerSurface()" in activity and
-            "override fun onPause()" in activity,
-            "Backgrounding stops preview playback, releases decoder resources and restores the black standby cover")
-    require("activeController.setMediaItem(MediaItem.fromUri(uri))" in activity and
-            "activeController.prepare()" in activity,
-            "Foreground handoff replaces the selected item at its default position and prepares it after background resource release")
-    require("Player.STATE_IDLE" in workflow_test and
-            "background stop releases decoder resources while preserving the selected playlist" in workflow_test and
-            "background stop releases decoder resources but retains the playlist" in process_test,
-            "Instrumentation verifies background resource release and successful foreground recovery")
+    on_pause = activity.split("    override fun onPause() {", 1)[1].split("    override fun onStop() {", 1)[0]
+    on_stop = activity.split("    override fun onStop() {", 1)[1].split("    private fun connectPlaybackService()", 1)[0]
+    require("controller?.stop()" not in on_pause and "detachPlayerSurface()" not in on_pause and
+            "KEY_PENDING_START" not in on_pause,
+            "Activity pause keeps selected video playing and surface attached for app sharing")
+    require("controller?.stop()" not in on_stop and "detachPlayerSurface()" not in on_stop,
+            "Activity stop does not blank the app window during app sharing")
+    require("playbackContinuesWithoutBlackFrameAcrossAppSharingLifecycle" in workflow_test and
+            "backgroundHandoffKeepsVideoSurfaceAttachedAndPlaybackActive" in workflow_test,
+            "Instrumentation verifies continuous visible playback across app-sharing lifecycle transitions")
+    require("prepareActivePlaybackForExternalProcessDeath" in process_test and
+            "verifyPlaybackAfterExternalProcessDeath" in process_test,
+            "Process-death instrumentation verifies restoration of confirmed active playback")
 
     require("class PlaybackService : MediaSessionService()" in service_source,
             "PlaybackService extends MediaSessionService")
