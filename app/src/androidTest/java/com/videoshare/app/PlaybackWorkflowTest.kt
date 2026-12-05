@@ -519,7 +519,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun playbackContinuesAfterControllerDisconnectAndActivityBackgrounding() {
+    fun backgroundingAfterControllerDisconnectPausesAtZeroAndRetainsPreparedServicePlayer() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             val device = UiDevice.getInstance(instrumentation)
@@ -553,19 +553,28 @@ class PlaybackWorkflowTest {
                 .getDeclaredField("player")
                 .apply { isAccessible = true }
                 .get(service) as ExoPlayer
-            var serviceStillPlaying = false
-            instrumentation.runOnMainSync { serviceStillPlaying = player.isPlaying }
-            assertTrue(
-                "App sharing must not stop the service player when its Activity controller disconnects",
-                serviceStillPlaying
+            await("service player pauses and rewinds after Activity backgrounding", 5_000L) {
+                var pausedAtZero = false
+                instrumentation.runOnMainSync {
+                    pausedAtZero = !player.isPlaying &&
+                        player.currentPosition <= 100L &&
+                        player.mediaItemCount == 1 &&
+                        player.playbackState != Player.STATE_IDLE
+                }
+                pausedAtZero &&
+                    preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
+            }
+            assertFalse(
+                "Background playback must not be persisted as active",
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
             )
             assertFalse(
-                "App sharing must not arm the delayed restart path",
+                "App sharing must not arm the unrelated delayed restart path",
                 preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             )
             assertTrue(
-                "The service must persist confirmed playback while its Activity is backgrounded",
-                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+                "The service player must retain the selected media item for foreground restart",
+                player.mediaItemCount == 1
             )
         }
     }
