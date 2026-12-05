@@ -97,6 +97,11 @@ class PlaybackWorkflowTest {
                 assertEquals(C.USAGE_MEDIA, player.audioAttributes.usage)
                 assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, player.audioAttributes.contentType)
                 assertEquals(C.ALLOW_CAPTURE_BY_ALL, player.audioAttributes.allowedCapturePolicy)
+                assertEquals(
+                    "The decoder must crop to fill rather than stretch video frames",
+                    C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING,
+                    player.videoScalingMode
+                )
                 assertFalse(PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS)
             }
         }
@@ -172,9 +177,24 @@ class PlaybackWorkflowTest {
                     androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
                     (field(activity, "playerView") as androidx.media3.ui.PlayerView).resizeMode
                 )
+                val playerView = field(activity, "playerView") as androidx.media3.ui.PlayerView
+                val videoSurface = playerView.videoSurfaceView
                 assertTrue(
-                    "Full-screen zoom rendering must use TextureView so the cropped frame remains clipped to the player viewport",
-                    (field(activity, "playerView") as androidx.media3.ui.PlayerView).videoSurfaceView is android.view.TextureView
+                    "Video output must use SurfaceView so MediaCodec scaling mode can enforce aspect-preserving crop",
+                    videoSurface is android.view.SurfaceView
+                )
+                val videoSize = controller.videoSize
+                assertTrue("Decoded video width must be known", videoSize.width > 0)
+                assertTrue("Decoded video height must be known", videoSize.height > 0)
+                assertTrue("Rendered video surface must have a measured width", requireNotNull(videoSurface).width > 0)
+                assertTrue("Rendered video surface must have a measured height", videoSurface.height > 0)
+                val expectedAspectRatio =
+                    videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height.toFloat()
+                val renderedAspectRatio =
+                    videoSurface.width.toFloat() / videoSurface.height.toFloat()
+                assertTrue(
+                    "Rendered surface must preserve source proportions; expected=$expectedAspectRatio actual=$renderedAspectRatio",
+                    kotlin.math.abs(expectedAspectRatio - renderedAspectRatio) < 0.02f
                 )
                 assertTrue(
                     "Active preview playback must keep the display awake",
