@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.content.SharedPreferences
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -12,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaSessionService
 
 /**
@@ -153,7 +155,28 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun buildMediaSession(): MediaSession =
-        MediaSession.Builder(this, player).build()
+        MediaSession.Builder(this, player)
+            .setCallback(object : MediaSession.Callback {
+                @Deprecated("Media3 currently exposes command interception through this callback.")
+                override fun onPlayerCommandRequest(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    playerCommand: Int
+                ): Int {
+                    val rejectStaleSystemStop = MediaSessionCommandPolicy.shouldRejectSystemStop(
+                        controllerPackageName = controller.packageName,
+                        playerCommand = playerCommand,
+                        activityResumed = activityResumedForPlayback,
+                        hasSelectedMedia = player.currentMediaItem != null
+                    )
+                    if (rejectStaleSystemStop) {
+                        Log.w(TAG, "Rejected system STOP while VideoShare is foreground")
+                        return SessionResult.RESULT_ERROR_NOT_SUPPORTED
+                    }
+                    return SessionResult.RESULT_SUCCESS
+                }
+            })
+            .build()
 
     private fun pauseAndRewindForBackground() {
         if (!::player.isInitialized ||
@@ -335,10 +358,27 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val SAVE_INTERVAL_MS = 1_000L
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+
+        @Volatile
+        internal var activityResumedForPlayback: Boolean = false
 
         @Volatile
         internal var activeInstanceForTesting: PlaybackService? = null
     }
+}
+
+/** Prevents a delayed System UI stop callback from killing a foreground resume. */
+internal object MediaSessionCommandPolicy {
+    fun shouldRejectSystemStop(
+        controllerPackageName: String,
+        playerCommand: Int,
+        activityResumed: Boolean,
+        hasSelectedMedia: Boolean
+    ): Boolean = controllerPackageName == "com.android.systemui" &&
+        playerCommand == Player.COMMAND_STOP &&
+        activityResumed &&
+        hasSelectedMedia
 }
 
 /** Restricts the exported MediaSessionService to trusted clients and Media3's media-button fallback. */
