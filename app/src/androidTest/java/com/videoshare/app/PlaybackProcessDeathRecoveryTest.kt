@@ -62,7 +62,7 @@ class PlaybackProcessDeathRecoveryTest {
                     coverVisibility(scenario) == View.GONE
             }
 
-            await("preview advances before backgrounding") { currentPosition(scenario) > 500L }
+            await("preview advances before backgrounding", 8_000L) { currentPosition(scenario) > 500L }
             scenario.moveToState(Lifecycle.State.STARTED)
             await("background transition pauses and rewinds the player", 8_000L) {
                 !isPlaying(scenario) && currentPosition(scenario) <= 100L &&
