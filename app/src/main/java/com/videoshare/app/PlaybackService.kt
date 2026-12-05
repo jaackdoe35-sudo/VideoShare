@@ -32,11 +32,16 @@ class PlaybackService : MediaSessionService() {
 
     private val handoffPreferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == PlaybackStateStore.KEY_PENDING_START) {
+            if (key == PlaybackStateStore.KEY_PENDING_START ||
+                key == PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND
+            ) {
                 // SharedPreferences listeners run on the thread that applies
                 // the edit. ExoPlayer must only be touched on its application
-                // looper, so marshal the stop request onto the service handler.
-                handler.post { stopPlayerForPendingHandoff() }
+                // looper, so marshal the lifecycle pause onto the service handler.
+                handler.post {
+                    stopPlayerForPendingHandoff()
+                    pauseAndRewindForBackground()
+                }
             }
         }
 
@@ -45,10 +50,10 @@ class PlaybackService : MediaSessionService() {
 
     private val persistState = object : Runnable {
         override fun run() {
-            // Poll durable state as a fallback when KEY_PENDING_START was
-            // already true and SharedPreferences therefore emitted no change
-            // notification for a repeated foreground interruption.
+            // Poll durable lifecycle state as a fallback if the Activity's
+            // MediaController disconnected while backgrounding.
             stopPlayerForPendingHandoff()
+            pauseAndRewindForBackground()
             persistPlaybackState()
             handler.postDelayed(this, SAVE_INTERVAL_MS)
         }
@@ -150,6 +155,20 @@ class PlaybackService : MediaSessionService() {
     private fun buildMediaSession(): MediaSession =
         MediaSession.Builder(this, player).build()
 
+    private fun pauseAndRewindForBackground() {
+        if (!::player.isInitialized ||
+            !preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
+        ) return
+        if (player.playWhenReady || player.isPlaying) player.pause()
+        if (player.currentMediaItem != null && player.currentPosition != 0L) {
+            player.seekTo(0L)
+        }
+        preferences.edit()
+            .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+            .apply()
+    }
+
     private fun stopPlayerForPendingHandoff() {
         if (!::player.isInitialized ||
             !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
@@ -244,6 +263,7 @@ class PlaybackService : MediaSessionService() {
         val savedPlaybackError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
         resumeAfterServiceRecovery =
             preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
+                !preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false) &&
                 hasPersistedReadGrant && savedPlaybackError.isNullOrBlank()
         player.setMediaItem(MediaItem.fromUri(uri), position)
         if (savedPlaybackError.isNullOrBlank()) {
@@ -357,6 +377,7 @@ internal object PlaybackStateStore {
     const val KEY_VIDEO_URI = "selected_video_uri"
     const val KEY_POSITION_MS = "playback_position_ms"
     const val KEY_WAS_PLAYING = "playback_was_active"
+    const val KEY_RESUME_AFTER_BACKGROUND = "resume_after_background"
     const val KEY_PENDING_START = "pending_delayed_start"
     const val KEY_PENDING_START_ELAPSED_MS = "pending_delayed_start_elapsed_ms"
     const val KEY_PENDING_START_BOOT_COUNT = "pending_delayed_start_boot_count"
