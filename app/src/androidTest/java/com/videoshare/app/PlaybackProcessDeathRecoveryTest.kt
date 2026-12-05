@@ -92,7 +92,6 @@ class PlaybackProcessDeathRecoveryTest {
             preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
         ))
         assertPersistedReadGrant(uri)
-        }
     }
 
     @Test
