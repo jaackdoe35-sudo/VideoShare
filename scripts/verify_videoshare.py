@@ -190,17 +190,20 @@ def main() -> int:
             "Black cover is removed after the first rendered frame")
     on_pause = activity.split("    override fun onPause() {", 1)[1].split("    override fun onStop() {", 1)[0]
     on_stop = activity.split("    override fun onStop() {", 1)[1].split("    private fun connectPlaybackService()", 1)[0]
-    require("controller?.stop()" not in on_pause and "detachPlayerSurface()" not in on_pause and
-            "KEY_PENDING_START" not in on_pause,
-            "Activity pause keeps selected video playing and surface attached for app sharing")
+    require("pausePlaybackForBackground()" in on_pause and
+            "detachPlayerSurface()" not in on_pause and
+            "KEY_RESUME_AFTER_BACKGROUND" in on_pause,
+            "Activity pauses and rewinds in background while retaining the capture surface")
     require("controller?.stop()" not in on_stop and "detachPlayerSurface()" not in on_stop,
-            "Activity stop does not blank the app window during app sharing")
-    require("playbackContinuesWithoutBlackFrameAcrossAppSharingLifecycle" in workflow_test and
-            "backgroundHandoffKeepsVideoSurfaceAttachedAndPlaybackActive" in workflow_test,
-            "Instrumentation verifies continuous visible playback across app-sharing lifecycle transitions")
-    require("prepareActivePlaybackForExternalProcessDeath" in process_test and
-            "verifyPlaybackAfterExternalProcessDeath" in process_test,
-            "Process-death instrumentation verifies restoration of confirmed active playback")
+            "Activity stop retains the player and app-window capture surface")
+    require("backgroundingPausesAndRewindsThenForegroundReturnRestartsAtZero" in workflow_test and
+            "backgroundHandoffPausesAtZeroWithoutDetachingTheCaptureSurface" in workflow_test and
+            "repeatedAppSharingLifecycleTransitionsAlwaysRestartFromBeginning" in workflow_test,
+            "Instrumentation verifies pause-at-zero, retained capture surface and foreground restart")
+    require("preparePausedPlaybackForExternalProcessDeath" in process_test and
+            "verifyPlaybackAfterExternalProcessDeath" in process_test and
+            "KEY_RESUME_AFTER_BACKGROUND" in process_test,
+            "Process-death instrumentation verifies paused resume intent and foreground restart")
 
     require("class PlaybackService : MediaSessionService()" in service_source,
             "PlaybackService extends MediaSessionService")
