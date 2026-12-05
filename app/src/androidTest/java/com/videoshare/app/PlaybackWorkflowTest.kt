@@ -178,7 +178,7 @@ class PlaybackWorkflowTest {
                     (field(activity, "playerView") as androidx.media3.ui.PlayerView).resizeMode
                 )
                 val playerView = field(activity, "playerView") as androidx.media3.ui.PlayerView
-                val videoSurface = playerView.videoSurfaceView
+                val videoSurface = requireNotNull(playerView.videoSurfaceView)
                 assertTrue(
                     "Video output must use SurfaceView so MediaCodec scaling mode can enforce aspect-preserving crop",
                     videoSurface is android.view.SurfaceView
@@ -186,7 +186,7 @@ class PlaybackWorkflowTest {
                 val videoSize = controller.videoSize
                 assertTrue("Decoded video width must be known", videoSize.width > 0)
                 assertTrue("Decoded video height must be known", videoSize.height > 0)
-                assertTrue("Rendered video surface must have a measured width", requireNotNull(videoSurface).width > 0)
+                assertTrue("Rendered video surface must have a measured width", videoSurface.width > 0)
                 assertTrue("Rendered video surface must have a measured height", videoSurface.height > 0)
                 val expectedAspectRatio =
                     videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height.toFloat()
