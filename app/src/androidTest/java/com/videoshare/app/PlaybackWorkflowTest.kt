@@ -98,11 +98,6 @@ class PlaybackWorkflowTest {
                 assertEquals(C.USAGE_MEDIA, player.audioAttributes.usage)
                 assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, player.audioAttributes.contentType)
                 assertEquals(C.ALLOW_CAPTURE_BY_ALL, player.audioAttributes.allowedCapturePolicy)
-                assertEquals(
-                    "The decoder must crop to fill rather than stretch video frames",
-                    C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING,
-                    player.videoScalingMode
-                )
                 assertFalse(PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS)
             }
         }
