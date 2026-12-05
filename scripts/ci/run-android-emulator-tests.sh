@@ -115,7 +115,7 @@ run_instrumentation() {
 }
 echo "=== Process recovery: phase 1, prepare persisted active playback ==="
 run_instrumentation "process-recovery-prepare" \
-  -e class "${PROCESS_TEST_CLASS}#prepareActivePlaybackForExternalProcessDeath"
+  -e class "${PROCESS_TEST_CLASS}#preparePausedPlaybackForExternalProcessDeath"
 assert_installations_preserved
 
 echo "=== Process recovery: terminate only the target app process from CI host ==="
