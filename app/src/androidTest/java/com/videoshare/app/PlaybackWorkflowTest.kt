@@ -220,7 +220,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun playbackContinuesWithoutBlackFrameAcrossAppSharingLifecycle() {
+    fun backgroundingPausesAndRewindsThenForegroundReturnRestartsAtZero() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
@@ -229,23 +229,27 @@ class PlaybackWorkflowTest {
                     scenarioField<Boolean>(scenario, "firstFrameRendered") &&
                     coverVisibility(scenario) == View.GONE
             }
-            val startPosition = currentPosition(scenario)
+            await("preview advances before backgrounding") { currentPosition(scenario) > 500L }
             scenario.moveToState(Lifecycle.State.STARTED)
-            SystemClock.sleep(1_200L)
-            assertTrue("Video must keep playing while the app window is shared", isPlaying(scenario))
-            assertTrue("Video position must advance while the app is backgrounded", currentPosition(scenario) > startPosition)
-            assertFalse("App sharing must not arm a delayed restart", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
-            assertTrue("Playback must remain confirmed while app sharing", preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+            await("background transition pauses playback and rewinds to zero", 5_000L) {
+                !isPlaying(scenario) && currentPosition(scenario) <= 100L &&
+                    preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
+            }
+            assertFalse("Background pause must not arm the old delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            assertFalse("Paused background playback must not be persisted as active", preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true))
             scenario.onActivity { activity ->
+                val activeController = field(activity, "controller") as MediaController
                 val playerView = field(activity, "playerView") as androidx.media3.ui.PlayerView
-                assertNotNull("The video surface must remain attached for app-window capture", playerView.player)
+                assertSame("TextureView must remain attached while playback is paused", activeController, playerView.player)
                 assertEquals(View.GONE, (field(activity, "blackCover") as View).visibility)
             }
             scenario.moveToState(Lifecycle.State.RESUMED)
-            await("same playback continues after returning from app sharing") {
-                isPlaying(scenario) && coverVisibility(scenario) == View.GONE
+            await("foreground return restarts playback from the beginning", 8_000L) {
+                isPlaying(scenario) && currentPosition(scenario) < 700L &&
+                    !preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, true)
             }
-            assertTrue("Returning from sharing must not restart playback at zero", currentPosition(scenario) > startPosition)
+            assertTrue("Playback must render after restart", scenarioField<Boolean>(scenario, "firstFrameRendered"))
+            assertEquals(View.GONE, coverVisibility(scenario))
             assertTrue(preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank())
         }
     }
@@ -284,7 +288,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun backgroundHandoffKeepsVideoSurfaceAttachedAndPlaybackActive() {
+    fun backgroundHandoffPausesAtZeroWithoutDetachingTheCaptureSurface() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
@@ -292,20 +296,21 @@ class PlaybackWorkflowTest {
                 isPlaying(scenario) && scenarioField<Boolean>(scenario, "firstFrameRendered") &&
                     coverVisibility(scenario) == View.GONE
             }
+            await("preview advances before backgrounding") { currentPosition(scenario) > 500L }
             scenario.moveToState(Lifecycle.State.STARTED)
-            SystemClock.sleep(500L)
-            assertTrue("Backgrounding for app sharing must not stop playback", isPlaying(scenario))
-            assertFalse("App sharing must not arm a delayed restart", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            await("backgrounding pauses at zero", 5_000L) {
+                !isPlaying(scenario) && currentPosition(scenario) <= 100L
+            }
             scenario.onActivity { activity ->
                 val activeController = field(activity, "controller") as MediaController
                 val playerView = field(activity, "playerView") as androidx.media3.ui.PlayerView
-                assertTrue(activeController.isPlaying)
-                assertSame("PlayerView must remain attached to the shared playback session", activeController, playerView.player)
+                assertFalse(activeController.isPlaying)
+                assertSame("PlayerView must stay attached to the paused capture session", activeController, playerView.player)
                 assertEquals(View.GONE, (field(activity, "blackCover") as View).visibility)
             }
             scenario.moveToState(Lifecycle.State.RESUMED)
-            await("video remains visible after app-sharing return") {
-                isPlaying(scenario) && coverVisibility(scenario) == View.GONE
+            await("foreground return restarts the selected video", 8_000L) {
+                isPlaying(scenario) && currentPosition(scenario) < 700L
             }
         }
     }
@@ -694,19 +699,21 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun repeatedAppSharingLifecycleTransitionsDoNotPauseOrRestartPlayback() {
+    fun repeatedAppSharingLifecycleTransitionsAlwaysRestartFromBeginning() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
             await("fixture starts playing", 8_000L) { isPlaying(scenario) }
             repeat(3) {
-                val before = currentPosition(scenario)
+                await("playback advances before background transition") { currentPosition(scenario) > 500L }
                 scenario.moveToState(Lifecycle.State.STARTED)
-                SystemClock.sleep(400L)
-                assertTrue("Playback must continue during each app-sharing transition", isPlaying(scenario))
-                assertTrue("Playback position must advance during each transition", currentPosition(scenario) > before)
+                await("each background transition pauses and rewinds", 5_000L) {
+                    !isPlaying(scenario) && currentPosition(scenario) <= 100L
+                }
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                assertTrue("Returning from app sharing must not restart the video", isPlaying(scenario))
+                await("each foreground return restarts at zero", 8_000L) {
+                    isPlaying(scenario) && currentPosition(scenario) < 700L
+                }
             }
             assertTrue(preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank())
             assertFalse(preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
@@ -822,8 +829,12 @@ class PlaybackWorkflowTest {
 
     private fun armForegroundReturn(scenario: ActivityScenario<MainActivity>): Long {
         scenario.moveToState(Lifecycle.State.STARTED)
-        assertFalse("App sharing must not arm a delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+        await("backgrounding pauses playback and records resume intent") {
+            !isPlaying(scenario) &&
+                preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
+        }
         scenario.moveToState(Lifecycle.State.RESUMED)
+        await("foreground return resumes the selected video") { isPlaying(scenario) }
         return SystemClock.elapsedRealtime()
     }
 
