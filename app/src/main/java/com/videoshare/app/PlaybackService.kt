@@ -238,24 +238,15 @@ class PlaybackService : MediaSessionService() {
 
         val position = preferences.getLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
             .coerceAtLeast(0L)
-        // A pending foreground handoff must be started by MainActivity only
-        // after its three-second foreground-return delay. Do not auto-resume
-        // the service ahead of that user-visible handoff.
-        val pendingHandoff = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-        resumeAfterServiceRecovery = HandoffPolicy.shouldResumeAfterServiceRecovery(
-            wasPlaying = preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false),
-            pendingHandoff = pendingHandoff,
-            hasPersistedReadGrant = hasPersistedReadGrant,
-            playbackErrorPresent = !preferences.getString(
-                PlaybackStateStore.KEY_PLAYBACK_ERROR, null
-            ).isNullOrBlank()
-        )
-        player.setMediaItem(MediaItem.fromUri(uri), position)
-        // A pending handoff belongs to a backgrounded Activity. Keep the
-        // playlist but do not allocate decoder resources until MainActivity
-        // returns to the foreground and issues the delayed prepare/play.
+        // The video must remain active while another app captures this
+        // Activity's window. Restore playback after a service process restart
+        // only when the last confirmed state was playing and access is valid.
         val savedPlaybackError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
-        if (!pendingHandoff && savedPlaybackError.isNullOrBlank()) {
+        resumeAfterServiceRecovery =
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
+                hasPersistedReadGrant && savedPlaybackError.isNullOrBlank()
+        player.setMediaItem(MediaItem.fromUri(uri), position)
+        if (savedPlaybackError.isNullOrBlank()) {
             player.prepare()
         }
     }
