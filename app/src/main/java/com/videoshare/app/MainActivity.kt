@@ -465,6 +465,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        PlaybackService.activityResumedForPlayback = true
         if (videoPrepared) {
             enterImmersiveMode()
             showSavedPlaybackErrorIfNeeded()
@@ -491,6 +492,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityResumed = false
+        PlaybackService.activityResumedForPlayback = false
         // WhatsApp's single-app sharing can leave the selected Activity paused
         // without a full stop. Pause here so playback is at 0:00 before capture
         // begins; retain the player and TextureView to avoid a blank shared window.
