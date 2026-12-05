@@ -190,9 +190,13 @@ def main() -> int:
             "Black cover is removed after the first rendered frame")
     on_pause = activity.split("    override fun onPause() {", 1)[1].split("    override fun onStop() {", 1)[0]
     on_stop = activity.split("    override fun onStop() {", 1)[1].split("    private fun connectPlaybackService()", 1)[0]
+    background_pause = activity.split("    private fun pausePlaybackForBackground()", 1)[1].split(
+        "    private fun resumePlaybackAfterBackgroundIfNeeded()", 1
+    )[0]
     require("pausePlaybackForBackground()" in on_pause and
             "detachPlayerSurface()" not in on_pause and
-            "KEY_RESUME_AFTER_BACKGROUND" in on_pause,
+            "KEY_RESUME_AFTER_BACKGROUND" in background_pause and
+            "seekTo(0L)" in background_pause,
             "Activity pauses and rewinds in background while retaining the capture surface")
     require("controller?.stop()" not in on_stop and "detachPlayerSurface()" not in on_stop,
             "Activity stop retains the player and app-window capture surface")
