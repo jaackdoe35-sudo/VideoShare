@@ -21,9 +21,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Two-phase process-death test. onPause persists a pending handoff and stops
- * the player so loaded decoder resources are released before the app is frozen.
- * CI force-stops the target package between the two instrumentation invocations.
+ * Two-phase process-death test. App-window sharing keeps playback active while the
+ * Activity is backgrounded. CI force-stops the target package between phases,
+ * then verifies the service restores the selected video and resumes playback.
  */
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
@@ -33,7 +33,7 @@ class PlaybackProcessDeathRecoveryTest {
     private val preferences get() = PlaybackStateStore.preferences(targetContext)
 
     @Test
-    fun preparePendingHandoffForExternalProcessDeath() {
+    fun prepareActivePlaybackForExternalProcessDeath() {
         assertTrue("Could not reset process-recovery test state", preferences.edit().clear().commit())
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -62,122 +62,59 @@ class PlaybackProcessDeathRecoveryTest {
                     coverVisibility(scenario) == View.GONE
             }
 
+            val positionBeforeBackground = currentPosition(scenario)
             scenario.moveToState(Lifecycle.State.STARTED)
-            await("background stop releases decoder resources but retains the playlist", 8_000L) {
-                !isPlaying(scenario) &&
-                    playbackState(scenario) == Player.STATE_IDLE &&
-                    mediaItemCount(scenario) == 1
+            await("preview continues while the Activity is backgrounded", 8_000L) {
+                isPlaying(scenario) && currentPosition(scenario) > positionBeforeBackground
             }
-            assertTrue(
-                "Intentional background stop must preserve the pending handoff",
+            assertFalse(
+                "App sharing must not arm a delayed handoff",
                 preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             )
             assertTrue(
-                "Intentional background stop must not persist a decoder error",
-                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
+                "Confirmed playback must remain persisted while sharing",
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
             )
+            scenario.onActivity { activity ->
+                val playerView = MainActivity::class.java.getDeclaredField("playerView")
+                    .apply { isAccessible = true }.get(activity) as androidx.media3.ui.PlayerView
+                assertNotNull("Video surface must remain attached during app sharing", playerView.player)
+                assertEquals(View.GONE, MainActivity::class.java.getDeclaredField("blackCover")
+                    .apply { isAccessible = true }.get(activity).let { (it as View).visibility })
+            }
         }
 
-        await("Activity close persists a paused pending handoff", 8_000L) {
-            preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false) &&
-                !preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true)
+        await("Activity close preserves active playback state", 8_000L) {
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
+                !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true)
         }
         val uri = Uri.parse(requireNotNull(
             preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)
         ))
         assertPersistedReadGrant(uri)
-        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS, 0L)
-        val pendingBoot = preferences.getInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, -1)
-        assertTrue("Pending handoff timestamp must be saved", pendingAt > 0L)
-        assertTrue("Pending handoff must belong to this boot", pendingBoot >= 0 && pendingBoot == currentBootCount())
-        assertTrue("Pending handoff must remain fresh", HandoffPolicy.isPendingFresh(
-            pendingAt, pendingBoot, SystemClock.elapsedRealtime(), currentBootCount()
-        ))
-    }
-
     @Test
-    fun verifyPendingHandoffAfterExternalProcessDeath() {
+    fun verifyPlaybackAfterExternalProcessDeath() {
         val uriText = requireNotNull(preferences.getString(PlaybackStateStore.KEY_VIDEO_URI, null)) {
             "Selected document URI was lost during process death"
         }
         val uri = Uri.parse(uriText)
-        assertTrue("Pending handoff flag was lost", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
-        assertFalse("Backgrounded preview must not be restored as playing", preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
-        assertTrue(
-            "Intentional background resource release must not leave a stale decoder error",
-            preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
-        )
+        assertTrue("Last confirmed playback state must survive process death",
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+        assertFalse("No delayed handoff should be pending", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true))
         assertPersistedReadGrant(uri)
 
-        val pendingAt = preferences.getLong(PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS, 0L)
-        val pendingBoot = preferences.getInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, -1)
-        assertTrue("Pending handoff did not survive force-stop", HandoffPolicy.isPendingFresh(
-            pendingAt, pendingBoot, SystemClock.elapsedRealtime(), currentBootCount()
-        ))
-
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            // ActivityScenario.launch() can return while the newly created
-            // Activity's resume callback is still being dispatched on the
-            // main thread. Wait for the app's durable handoff timer rather
-            // than sampling this lifecycle-owned field only once.
-            var resumedAt: Long? = null
-            await("Foreground handoff timer", 5_000L) {
-                resumedAt = scenarioField(scenario, "handoffResumeElapsedMs")
-                resumedAt != null
-            }
-            val handoffResumedAt = requireNotNull(resumedAt) {
-                "Foreground handoff timer was not armed after Activity resume"
-            }
             awaitController(scenario)
-            await("service restores the selected playlist without preparing a background decoder", 15_000L) {
-                mediaItemCount(scenario) == 1 &&
-                    playbackState(scenario) == Player.STATE_IDLE &&
-                    currentMediaUri(scenario) == uriText
+            await("service restores and resumes the selected video", 15_000L) {
+                isPlaying(scenario) &&
+                    currentMediaUri(scenario) == uriText &&
+                    scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
             }
-
-            val earlyCheckAt = handoffResumedAt + HandoffPolicy.START_DELAY_MS / 2L
-            val waitMs = (earlyCheckAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            if (waitMs > 0L) {
-                SystemClock.sleep(waitMs)
-                assertFalse("Playback started before the three-second delay", isPlaying(scenario))
-                assertTrue("Pending handoff cleared before playback", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
-            }
-
-            val handoffResult = runCatching {
-                await("handoff starts from the beginning after the delay", 5_000L) {
-                    isPlaying(scenario) && currentPosition(scenario) in 0L..1_200L &&
-                        !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                }
-            }
-            if (handoffResult.isFailure) {
-                var controllerState = "missing"
-                var activityState = "unavailable"
-                scenario.onActivity { activity ->
-                    val active = controller(activity)
-                    controllerState = if (active == null) "missing" else
-                        "connected=${active.isConnected}, playing=${active.isPlaying}, " +
-                            "playWhenReady=${active.playWhenReady}, state=${active.playbackState}, " +
-                            "items=${active.mediaItemCount}, position=${active.currentPosition}, " +
-                            "uri=${active.currentMediaItem?.localConfiguration?.uri}"
-                    activityState =
-                        "playbackStarted=${scenarioField<Boolean>(scenario, "playbackStarted")}, " +
-                            "startCommandIssued=${scenarioField<Boolean>(scenario, "startCommandIssued")}, " +
-                            "handoffResumeElapsedMs=${scenarioField<Long?>(scenario, "handoffResumeElapsedMs")}"
-                }
-                assertTrue(
-                    "Handoff failed. controller={$controllerState}; activity={$activityState}; " +
-                        "pending=${preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)}; " +
-                        "wasPlaying=${preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)}; " +
-                        "error=${preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)}",
-                    handoffResult.isSuccess
-                )
-            }
-            assertTrue("Recovered video must render visibly",
-                scenarioField<Boolean>(scenario, "firstFrameRendered") &&
-                    coverVisibility(scenario) == View.GONE)
-            assertTrue("Confirmed playback must be persisted",
+            assertTrue("Recovered playback must remain persisted",
                 preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
-
+            assertFalse("Recovered playback must not arm delayed handoff",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true))
             scenario.onActivity { activity ->
                 controller(activity)?.let { it.pause(); it.clearMediaItems() }
             }
