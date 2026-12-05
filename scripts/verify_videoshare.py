@@ -182,8 +182,13 @@ def main() -> int:
             "Player controls are disabled in the inflated PlayerView layout")
     require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}resize_mode") == "zoom",
             "PlayerView uses zoom cropping for full-screen rendering")
-    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}surface_type") == "texture_view",
-            "PlayerView uses TextureView for transformed full-screen rendering")
+    require(player_layout.attrib.get("{http://schemas.android.com/apk/res-auto}surface_type") == "surface_view",
+            "PlayerView uses SurfaceView for hardware video rendering")
+    require(".setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)" in service_source,
+            "MediaCodec is explicitly configured to crop video to fill without stretching")
+    require("Rendered surface must preserve source proportions" in workflow_test and
+            "C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING" in workflow_test,
+            "Instrumentation verifies decoder crop mode and measured source-to-surface aspect ratio")
     require("onRenderedFirstFrame()" in activity and "blackCover.visibility = View.GONE" in activity,
             "Black cover is removed after the first rendered frame")
     require("controller?.stop()" in activity and "detachPlayerSurface()" in activity and
