@@ -356,8 +356,36 @@ class PlaybackWorkflowTest {
             await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
             armForegroundReturn(scenario)
             await("playback starts", timeoutMs = 8_000L) { isPlaying(scenario) }
-            await("playback approaches the end of the fixture", timeoutMs = 6_000L) {
-                currentPosition(scenario) > 2_400L
+
+            // Preserve the original loop assertion, but record enough state to
+            // distinguish a stalled player from a missed position sample.
+            var highestObservedPositionMs = -1L
+            var lastLoopSnapshot = "No player sample was captured"
+            await(
+                "playback approaches the end of the fixture",
+                timeoutMs = 6_000L,
+                diagnostics = {
+                    "highestObservedPositionMs=$highestObservedPositionMs; $lastLoopSnapshot"
+                }
+            ) {
+                val activeController = controllerOrNull(scenario)
+                if (activeController == null) {
+                    lastLoopSnapshot = "controller=null"
+                    false
+                } else {
+                    val position = activeController.currentPosition
+                    highestObservedPositionMs = maxOf(highestObservedPositionMs, position)
+                    lastLoopSnapshot = "connected=${activeController.isConnected}, " +
+                        "state=${activeController.playbackState}, positionMs=$position, " +
+                        "durationMs=${activeController.duration}, isPlaying=${activeController.isPlaying}, " +
+                        "playWhenReady=${activeController.playWhenReady}, repeatMode=${activeController.repeatMode}, " +
+                        "mediaItemCount=${activeController.mediaItemCount}, " +
+                        "playbackError=${preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)}, " +
+                        "resumeAfterBackground=${preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)}, " +
+                        "pendingStart=${preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)}, " +
+                        "wasPlaying=${preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)}"
+                    position > 2_400L
+                }
             }
             await("playback wraps to the beginning", timeoutMs = 6_000L) {
                 isPlaying(scenario) && currentPosition(scenario) < 650L
@@ -908,6 +936,7 @@ class PlaybackWorkflowTest {
     private fun await(
         description: String,
         timeoutMs: Long = 5_000L,
+        diagnostics: (() -> String)? = null,
         condition: () -> Boolean
     ) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
@@ -916,7 +945,8 @@ class PlaybackWorkflowTest {
             if (condition()) return
             SystemClock.sleep(40L)
         }
-        assertTrue("Timed out waiting for: $description", condition())
+        val detail = diagnostics?.invoke()?.takeIf { it.isNotBlank() }?.let { "; $it" } ?: ""
+        assertTrue("Timed out waiting for: $description$detail", condition())
     }
 
     companion object {
