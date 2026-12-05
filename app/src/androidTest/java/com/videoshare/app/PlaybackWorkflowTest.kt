@@ -230,37 +230,33 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun foregroundReturnWaitsThreeSecondsAndSeeksBackToZero() {
+    fun playbackContinuesWithoutBlackFrameAcrossAppSharingLifecycle() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
-            await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
-
-            // Move away from the beginning: the handoff must issue a fresh seek to 0.
-            val seekedToZero = AtomicBoolean(false)
-            scenario.onActivity { activity ->
-                val controller = field(activity, "controller") as MediaController
-                controller.seekTo(1_600L)
-                controller.pause()
-                controller.addListener(object : Player.Listener {
-                    override fun onPositionDiscontinuity(
-                        oldPosition: Player.PositionInfo,
-                        newPosition: Player.PositionInfo,
-                        reason: Int
-                    ) {
-                        if (newPosition.positionMs == 0L) seekedToZero.set(true)
-                    }
-                })
+            await("preview starts and renders its first frame", 8_000L) {
+                isPlaying(scenario) &&
+                    scenarioField<Boolean>(scenario, "firstFrameRendered") &&
+                    coverVisibility(scenario) == View.GONE
             }
-            await("pre-handoff seek completes") { currentPosition(scenario) >= 1_300L }
-
-            val resumedAt = armForegroundReturn(scenario)
-            SystemClock.sleep(1_600L)
-            assertFalse("Playback started before the three-second delay", isPlaying(scenario))
-            await("delayed playback starts", timeoutMs = 6_000L) { isPlaying(scenario) }
-            assertTrue("Playback started before three seconds elapsed", SystemClock.elapsedRealtime() - resumedAt >= 2_800L)
-            assertTrue("The foreground handoff did not seek the selected media to timestamp zero", seekedToZero.get())
-            assertTrue("Playback position should still be near the beginning", currentPosition(scenario) < 1_000L)
+            val startPosition = currentPosition(scenario)
+            scenario.moveToState(Lifecycle.State.STARTED)
+            SystemClock.sleep(1_200L)
+            assertTrue("Video must keep playing while the app window is shared", isPlaying(scenario))
+            assertTrue("Video position must advance while the app is backgrounded", currentPosition(scenario) > startPosition)
+            assertFalse("App sharing must not arm a delayed restart", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            assertTrue("Playback must remain confirmed while app sharing", preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+            scenario.onActivity { activity ->
+                val playerView = field(activity, "playerView") as androidx.media3.ui.PlayerView
+                assertNotNull("The video surface must remain attached for app-window capture", playerView.player)
+                assertEquals(View.GONE, (field(activity, "blackCover") as View).visibility)
+            }
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            await("same playback continues after returning from app sharing") {
+                isPlaying(scenario) && coverVisibility(scenario) == View.GONE
+            }
+            assertTrue("Returning from sharing must not restart playback at zero", currentPosition(scenario) > startPosition)
+            assertTrue(preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank())
         }
     }
 
@@ -298,7 +294,7 @@ class PlaybackWorkflowTest {
     }
 
     @Test
-    fun backgroundHandoffKeepsBlackCoverUntilTheNewFirstFrameIsRendered() {
+    fun backgroundHandoffKeepsVideoSurfaceAttachedAndPlaybackActive() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
             prepareSelectedVideo(scenario)
@@ -306,42 +302,21 @@ class PlaybackWorkflowTest {
                 isPlaying(scenario) && scenarioField<Boolean>(scenario, "firstFrameRendered") &&
                     coverVisibility(scenario) == View.GONE
             }
-
             scenario.moveToState(Lifecycle.State.STARTED)
-            await("background stop releases decoder resources while preserving the selected playlist", timeoutMs = 8_000L) {
-                !isPlaying(scenario) &&
-                    playbackState(scenario) == Player.STATE_IDLE &&
-                    mediaItemCount(scenario) == 1
-            }
-            assertTrue(
-                "Leaving VideoShare must keep the delayed handoff armed",
-                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            )
-            assertTrue(
-                "Releasing background decoder resources must not record a playback error",
-                preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null).isNullOrBlank()
-            )
+            SystemClock.sleep(500L)
+            assertTrue("Backgrounding for app sharing must not stop playback", isPlaying(scenario))
+            assertFalse("App sharing must not arm a delayed restart", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
             scenario.onActivity { activity ->
-                val controller = field(activity, "controller") as MediaController
-                assertFalse("Leaving VideoShare must stop the local preview", controller.isPlaying)
-                assertEquals(Player.STATE_IDLE, controller.playbackState)
-                assertEquals(1, controller.mediaItemCount)
-                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
-                assertFalse(field(activity, "firstFrameRendered") as Boolean)
-
-                // A stale callback while stopped must not uncover the standby screen.
-                val listener = field(activity, "playerListener") as Player.Listener
-                listener.onRenderedFirstFrame()
-                assertFalse(field(activity, "firstFrameRendered") as Boolean)
-                assertEquals(View.VISIBLE, (field(activity, "blackCover") as View).visibility)
+                val activeController = field(activity, "controller") as MediaController
+                val playerView = field(activity, "playerView") as androidx.media3.ui.PlayerView
+                assertTrue(activeController.isPlaying)
+                assertSame("PlayerView must remain attached to the shared playback session", activeController, playerView.player)
+                assertEquals(View.GONE, (field(activity, "blackCover") as View).visibility)
             }
             scenario.moveToState(Lifecycle.State.RESUMED)
-
-            await("handoff playback starts and its new first frame reveals the video", timeoutMs = 8_000L) {
-                isPlaying(scenario) && scenarioField<Boolean>(scenario, "firstFrameRendered") &&
-                    coverVisibility(scenario) == View.GONE
+            await("video remains visible after app-sharing return") {
+                isPlaying(scenario) && coverVisibility(scenario) == View.GONE
             }
-            assertFalse("The first-frame callback must cancel its scheduled watchdog", scenarioField<Boolean>(scenario, "firstFrameWatchdogScheduled"))
         }
     }
 
