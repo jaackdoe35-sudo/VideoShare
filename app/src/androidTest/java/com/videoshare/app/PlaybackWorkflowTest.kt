@@ -572,9 +572,14 @@ class PlaybackWorkflowTest {
                 "App sharing must not arm the unrelated delayed restart path",
                 preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
             )
-            assertTrue(
+            var retainedMediaItemCount = 0
+            instrumentation.runOnMainSync {
+                retainedMediaItemCount = player.mediaItemCount
+            }
+            assertEquals(
                 "The service player must retain the selected media item for foreground restart",
-                player.mediaItemCount == 1
+                1,
+                retainedMediaItemCount
             )
         }
     }
