@@ -66,7 +66,6 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         player = ExoPlayer.Builder(this)
-            .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
             .setAudioAttributes(
                 playbackAudioAttributes,
                 PlaybackAudioPolicy.HANDLE_AUDIO_FOCUS
