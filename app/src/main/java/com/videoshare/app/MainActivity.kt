@@ -756,10 +756,14 @@ class MainActivity : Activity() {
         firstFrameRendered = false
         clearPendingPlaybackStart()
         handoffResumeElapsedMs = null
-        preferences.edit().remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
+        preferences.edit()
+            .remove(PlaybackStateStore.KEY_PLAYBACK_ERROR)
             .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-            .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L).apply()
+            .putBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
+            .putLong(PlaybackStateStore.KEY_POSITION_MS, 0L)
+            .apply()
         playbackStarted = false
+        retainSurfaceWhileBackgroundPaused = false
         blackCover.visibility = View.VISIBLE
         var active = controller
         if (active != null && !active.isConnected) {
@@ -782,12 +786,22 @@ class MainActivity : Activity() {
         retryAfterControllerConnection = false
         startCommandIssued = true
         try {
-            // setMediaItem() selects the default position (zero). Do not
-            // issue a seek immediately after prepare(): the MediaSession can
-            // still report STATE_IDLE and reject the seek command.
-            active.setMediaItem(MediaItem.fromUri(uri))
-            active.prepare()
+            val currentUri = active.currentMediaItem
+                ?.localConfiguration?.uri?.toString()
+            if (currentUri == uri.toString()) {
+                // Reuse the selected item and its MediaSession identity. Replacing
+                // an already-loaded item just to reset its position can race the
+                // session notification's STOP transition on Android.
+                active.seekTo(0L)
+                if (active.playbackState == Player.STATE_IDLE) {
+                    active.prepare()
+                }
+            } else {
+                active.setMediaItem(MediaItem.fromUri(uri))
+                active.prepare()
+            }
             active.play()
+            attachPlayerSurface()
             handler.removeCallbacks(playbackStartWatchdog)
             handler.postDelayed(playbackStartWatchdog, PLAYBACK_START_TIMEOUT_MS)
         } catch (error: Exception) {
