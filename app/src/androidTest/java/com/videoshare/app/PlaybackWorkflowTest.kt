@@ -354,8 +354,13 @@ class PlaybackWorkflowTest {
             awaitController(scenario)
             prepareSelectedVideo(scenario)
             await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
-            armForegroundReturn(scenario)
             await("playback starts", timeoutMs = 8_000L) { isPlaying(scenario) }
+
+            // Keep this test focused on repeat playback. Foreground/background
+            // restart behavior is covered independently by
+            // repeatedAppSharingLifecycleTransitionsAlwaysRestartFromBeginning.
+            // Mixing a lifecycle handoff into the loop test made its player
+            // state dependent on ActivityScenario's temporary activities.
 
             // Preserve the original loop assertion, but record enough state to
             // distinguish a stalled player from a missed position sample.
