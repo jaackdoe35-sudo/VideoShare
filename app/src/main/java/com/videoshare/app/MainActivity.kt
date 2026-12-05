@@ -488,69 +488,23 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityResumed = false
-        handler.removeCallbacks(startPlayback)
-        handoffResumeElapsedMs = null
-        val savedError = preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)
-        if (HandoffPolicy.shouldArmPendingStart(
-                videoPrepared = videoPrepared,
-                playbackErrorPresent = !savedError.isNullOrBlank()
-            )) {
-            val alreadyPending = preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            if (!alreadyPending || !isPendingHandoffFresh()) {
-                val bootCount = currentBootCount()
-                preferences.edit()
-                    .putBoolean(PlaybackStateStore.KEY_PENDING_START, true)
-                    .putLong(
-                        PlaybackStateStore.KEY_PENDING_START_ELAPSED_MS,
-                        SystemClock.elapsedRealtime()
-                    )
-                    .putInt(PlaybackStateStore.KEY_PENDING_START_BOOT_COUNT, bootCount)
-                    .remove(PlaybackStateStore.KEY_PENDING_START_AT_LEGACY)
-                    .apply()
-            }
-        } else if (!savedError.isNullOrBlank()) {
-            clearPendingPlaybackStart()
-        }
 
-        // Release loaded decoder/media resources when leaving the foreground.
-        // The selected playlist remains available for the delayed foreground re-prepare.
-        if (videoPrepared) {
-            handler.removeCallbacks(playbackStartWatchdog)
-            startCommandIssued = false
-            try {
-                // stop() releases loaded media/decoder resources but preserves
-                // the playlist. startPlayback() prepares it after the 3s delay.
-                controller?.stop()
-            } catch (error: Exception) {
-                controller?.let { handleControllerCommandFailure(it, error) }
-            }
-            playbackStarted = false
-            setScreenAwake(false)
-            preferences.edit()
-                .putBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-                .apply()
-            detachPlayerSurface()
-        }
+        // Android app-screen sharing captures this Activity's window while the
+        // Activity may be paused/stopped on the local display. Stopping the
+        // player, covering it with black, or detaching its output here blanks
+        // the exact window WhatsApp is sharing. Keep the service player and
+        // PlayerView surface connected until the user explicitly clears the
+        // selected video or this Activity is actually destroyed.
         super.onPause()
     }
 
     override fun onStop() {
         activityStarted = false
-        handler.removeCallbacks(startPlayback)
         handler.removeCallbacks(retryControllerConnection)
-        handler.removeCallbacks(playbackStartWatchdog)
-        cancelFirstFrameWatchdog()
-        val future = controllerFuture
-        controllerFuture = null
-        controller?.let(::removePlayerListener)
-        controller = null
-        playerListener = null
-        playbackStarted = false
-        firstFrameRendered = false
-        startCommandIssued = false
-        handoffResumeElapsedMs = null
-        detachPlayerSurface()
-        if (future != null) MediaController.releaseFuture(future)
+
+        // Do not stop playback or detach the surface here. A selected app can
+        // remain a MediaProjection capture target while it is not foregrounded.
+        // The playback foreground service owns decoding across this lifecycle.
         super.onStop()
     }
 
@@ -1120,6 +1074,18 @@ class MainActivity : Activity() {
         startCommandIssued = false
         playbackErrorDialog?.dismiss()
         connectionErrorDialog?.dismiss()
+        // Release the Activity-owned output/controller only when the Activity
+        // is being destroyed. onStop intentionally retains them for app sharing.
+        controller?.let { active ->
+            removePlayerListener(active)
+            detachPlayerSurface()
+            controller = null
+        }
+        val future = controllerFuture
+        controllerFuture = null
+        if (future != null) {
+            try { MediaController.releaseFuture(future) } catch (_: Exception) { }
+        }
         super.onDestroy()
     }
 
