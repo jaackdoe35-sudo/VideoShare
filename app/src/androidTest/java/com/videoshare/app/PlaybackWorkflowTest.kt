@@ -630,6 +630,12 @@ class PlaybackWorkflowTest {
             awaitController(scenario)
             prepareSelectedVideo(scenario)
             await("fixture is prepared") { playbackState(scenario) == Player.STATE_READY }
+            scenario.onActivity { activity ->
+                (field(activity, "controller") as MediaController).pause()
+            }
+            await("preview is paused before a saved playback error is restored") {
+                !isPlaying(scenario)
+            }
 
             preferences.edit()
                 .putString(PlaybackStateStore.KEY_PLAYBACK_ERROR, "SAVED_TEST_ERROR")
