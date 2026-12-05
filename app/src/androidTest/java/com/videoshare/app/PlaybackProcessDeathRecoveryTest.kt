@@ -21,9 +21,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Two-phase process-death test. App-window sharing keeps playback active while the
- * Activity is backgrounded. CI force-stops the target package between phases,
- * then verifies the service restores the selected video and resumes playback.
+ * Two-phase process-death test. Backgrounding pauses and rewinds the selected
+ * video while retaining its URI and resume intent. CI force-stops the package
+ * between phases, then verifies foreground return restarts playback at 0:00.
  */
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
@@ -33,7 +33,7 @@ class PlaybackProcessDeathRecoveryTest {
     private val preferences get() = PlaybackStateStore.preferences(targetContext)
 
     @Test
-    fun prepareActivePlaybackForExternalProcessDeath() {
+    fun preparePausedPlaybackForExternalProcessDeath() {
         assertTrue("Could not reset process-recovery test state", preferences.edit().clear().commit())
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -62,30 +62,28 @@ class PlaybackProcessDeathRecoveryTest {
                     coverVisibility(scenario) == View.GONE
             }
 
-            val positionBeforeBackground = currentPosition(scenario)
+            await("preview advances before backgrounding") { currentPosition(scenario) > 500L }
             scenario.moveToState(Lifecycle.State.STARTED)
-            await("preview continues while the Activity is backgrounded", 8_000L) {
-                isPlaying(scenario) && currentPosition(scenario) > positionBeforeBackground
+            await("background transition pauses and rewinds the player", 8_000L) {
+                !isPlaying(scenario) && currentPosition(scenario) <= 100L &&
+                    preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)
             }
-            assertFalse(
-                "App sharing must not arm a delayed handoff",
-                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)
-            )
-            assertTrue(
-                "Confirmed playback must remain persisted while sharing",
-                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)
-            )
+            assertFalse("Background pause must not arm delayed handoff",
+                preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
+            assertFalse("Paused playback must not be persisted as active",
+                preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true))
             scenario.onActivity { activity ->
                 val playerView = MainActivity::class.java.getDeclaredField("playerView")
                     .apply { isAccessible = true }.get(activity) as androidx.media3.ui.PlayerView
-                assertNotNull("Video surface must remain attached during app sharing", playerView.player)
+                assertNotNull("TextureView must remain attached during background pause", playerView.player)
                 assertEquals(View.GONE, MainActivity::class.java.getDeclaredField("blackCover")
                     .apply { isAccessible = true }.get(activity).let { (it as View).visibility })
             }
         }
 
-        await("Activity close preserves active playback state", 8_000L) {
-            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false) &&
+        await("Activity close preserves paused resume intent", 8_000L) {
+            !preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true) &&
+                preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false) &&
                 !preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true)
         }
         val uri = Uri.parse(requireNotNull(
@@ -100,21 +98,26 @@ class PlaybackProcessDeathRecoveryTest {
             "Selected document URI was lost during process death"
         }
         val uri = Uri.parse(uriText)
-        assertTrue("Last confirmed playback state must survive process death",
-            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+        assertFalse("Background playback must remain paused after process death",
+            preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, true))
+        assertTrue("Resume intent must survive process death",
+            preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false))
         assertFalse("No delayed handoff should be pending", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true))
         assertPersistedReadGrant(uri)
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitController(scenario)
-            await("service restores and resumes the selected video", 15_000L) {
+            await("foreground return resumes the selected video from zero", 15_000L) {
                 isPlaying(scenario) &&
                     currentMediaUri(scenario) == uriText &&
+                    currentPosition(scenario) < 700L &&
                     scenarioField<Boolean>(scenario, "firstFrameRendered") &&
                     coverVisibility(scenario) == View.GONE
             }
-            assertTrue("Recovered playback must remain persisted",
+            assertTrue("Recovered foreground playback must be persisted",
                 preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false))
+            assertFalse("Foreground resume must consume background resume intent",
+                preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, true))
             assertFalse("Recovered playback must not arm delayed handoff",
                 preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, true))
             scenario.onActivity { activity ->
