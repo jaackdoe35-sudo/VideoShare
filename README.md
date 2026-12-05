@@ -10,14 +10,13 @@ The Activity is configured as **portrait-only** in the Android manifest. The dev
 
 1. Open VideoShare and choose a local video.
 2. VideoShare starts a full-screen local preview with no player controls.
-3. When VideoShare leaves the foreground, it stops the preview, releases loaded decoder resources, detaches the video surface and arms a pending handoff behind a completely black cover.
+3. When VideoShare loses the foreground, it pauses playback and rewinds the selected video to 0:00. The Media3 player and TextureView remain attached; VideoShare does not stop/release the decoder or cover the shared window with black.
 4. Start or join a WhatsApp video call.
 5. In WhatsApp, choose **Share screen → Share one app → VideoShare**.
-6. WhatsApp brings VideoShare to the foreground. VideoShare waits three seconds, then restarts the selected video from the beginning.
-7. The black cover remains visible during the delay and is removed only after Media3 reports that the new first video frame has rendered.
-8. Playback continues full-screen and loops continuously.
+6. When Android brings VideoShare to the foreground as the selected app, VideoShare resumes playback from 0:00.
+7. Playback continues full-screen and loops continuously.
 
-**Important Android limitation:** Android does not provide a reliable callback identifying WhatsApp as the app that caused VideoShare to return to the foreground. VideoShare uses the foreground return as the handoff signal. An unrelated return to VideoShare while a pending handoff is armed can therefore also start playback after three seconds.
+**Important Android limitation:** Android does not provide a reliable callback identifying WhatsApp as the app that caused VideoShare to return to the foreground. VideoShare uses the Activity foreground return as the available signal. Returning to VideoShare for another reason while the background-resume flag is armed can also restart playback from 0:00.
 
 To select another video, use Android Back to return to the single **Choose video** action.
 
@@ -26,7 +25,7 @@ To select another video, use Android Back to return to the single **Choose video
 - `MainActivity` owns the display surface and the video-selection/handoff flow.
 - `PlaybackService` owns ExoPlayer and a Media3 `MediaSession`. Playback is therefore not tied to the Activity instance.
 - Media3 promotes the service to a foreground media-playback service while playback is active and supplies the media-session notification.
-- The Activity calls `stop()` on the player in `onPause()`, including when the app is backgrounded or dismissed from Recents. Media3 releases loaded playback/decoder resources while retaining the playlist; the foreground handoff explicitly calls `prepare()` again before starting playback. The service owns the player, but this implementation does **not** promise continued playback after the Activity leaves the foreground.
+- When the Activity loses the foreground, it pauses and seeks the selected item to 0:00. It retains the Media3 player, prepared decoder, MediaSession and TextureView output so the selected app's window remains renderable for Android screen capture. On foreground return, the Activity resumes the same item from 0:00. A durable resume flag prevents service recovery from starting the video while the Activity is still backgrounded.
 - The service records the selected URI, playback position and play state approximately once per second.
 - The service includes Media3's sticky-service recovery path for eligible crashes. CI verifies that the selected URI, read grant and boot-aware pending handoff survive a target-app force-stop, and that a fresh Activity launch waits three seconds before restarting the video from the beginning. This does not independently prove Android automatically restarts the foreground service after an arbitrary process crash.
 - The Activity reconnects to the existing media session after recreation rather than creating a second player.
