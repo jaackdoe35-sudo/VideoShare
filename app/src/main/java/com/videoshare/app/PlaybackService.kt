@@ -170,7 +170,7 @@ class PlaybackService : MediaSessionService() {
                         hasSelectedMedia = player.currentMediaItem != null
                     )
                     if (rejectStaleSystemStop) {
-                        Log.w(TAG, "Rejected system STOP while VideoShare is foreground")
+                        Log.w(LOG_TAG, "Rejected system STOP while VideoShare is foreground")
                         return SessionResult.RESULT_ERROR_NOT_SUPPORTED
                     }
                     return SessionResult.RESULT_SUCCESS
@@ -357,6 +357,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private const val LOG_TAG = "PlaybackService"
         private const val SAVE_INTERVAL_MS = 1_000L
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
 
