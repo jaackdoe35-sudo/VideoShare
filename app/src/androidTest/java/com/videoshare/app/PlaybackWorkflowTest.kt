@@ -657,6 +657,11 @@ class PlaybackWorkflowTest {
             awaitController(scenario)
             prepareSelectedVideo(scenario)
             await("preview starts before watchdog setup") { isPlaying(scenario) }
+            scenario.onActivity { activity ->
+                (field(activity, "controller") as MediaController).pause()
+                setField(activity, "playbackStarted", false)
+            }
+            await("preview pauses before watchdog setup") { !isPlaying(scenario) }
             scenario.moveToState(Lifecycle.State.STARTED)
             assertFalse("App sharing must not arm the delayed handoff", preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false))
             scenario.onActivity { activity ->
