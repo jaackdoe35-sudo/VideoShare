@@ -368,23 +368,26 @@ class PlaybackWorkflowTest {
                     "highestObservedPositionMs=$highestObservedPositionMs; $lastLoopSnapshot"
                 }
             ) {
-                val activeController = controllerOrNull(scenario)
-                if (activeController == null) {
-                    lastLoopSnapshot = "controller=null"
-                    false
-                } else {
-                    val position = activeController.currentPosition
-                    highestObservedPositionMs = maxOf(highestObservedPositionMs, position)
-                    lastLoopSnapshot = "connected=${activeController.isConnected}, " +
-                        "state=${activeController.playbackState}, positionMs=$position, " +
-                        "durationMs=${activeController.duration}, isPlaying=${activeController.isPlaying}, " +
-                        "playWhenReady=${activeController.playWhenReady}, repeatMode=${activeController.repeatMode}, " +
-                        "mediaItemCount=${activeController.mediaItemCount}, " +
-                        "playbackError=${preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)}, " +
-                        "resumeAfterBackground=${preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)}, " +
-                        "pendingStart=${preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)}, " +
-                        "wasPlaying=${preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)}"
-                    position > 2_400L
+                withController(scenario) { activeController ->
+                    if (activeController == null) {
+                        lastLoopSnapshot = "controller=null"
+                        false
+                    } else {
+                        // MediaController is main-thread confined. Read every
+                        // player property inside withController/scenario.onActivity.
+                        val position = activeController.currentPosition
+                        highestObservedPositionMs = maxOf(highestObservedPositionMs, position)
+                        lastLoopSnapshot = "connected=${activeController.isConnected}, " +
+                            "state=${activeController.playbackState}, positionMs=$position, " +
+                            "durationMs=${activeController.duration}, isPlaying=${activeController.isPlaying}, " +
+                            "playWhenReady=${activeController.playWhenReady}, repeatMode=${activeController.repeatMode}, " +
+                            "mediaItemCount=${activeController.mediaItemCount}, " +
+                            "playbackError=${preferences.getString(PlaybackStateStore.KEY_PLAYBACK_ERROR, null)}, " +
+                            "resumeAfterBackground=${preferences.getBoolean(PlaybackStateStore.KEY_RESUME_AFTER_BACKGROUND, false)}, " +
+                            "pendingStart=${preferences.getBoolean(PlaybackStateStore.KEY_PENDING_START, false)}, " +
+                            "wasPlaying=${preferences.getBoolean(PlaybackStateStore.KEY_WAS_PLAYING, false)}"
+                        position > 2_400L
+                    }
                 }
             }
             await("playback wraps to the beginning", timeoutMs = 6_000L) {
