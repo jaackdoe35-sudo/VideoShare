@@ -192,22 +192,52 @@ internal object TestDocumentsPicker {
      */
     private fun closeRootsDrawer(device: UiDevice) {
         val rootsListSelector = By.res("com.google.android.documentsui:id/roots_list")
-        fun drawerIsOpen(): Boolean {
-            val rootsList = device.findObject(rootsListSelector) ?: return false
-            val bounds = rootsList.visibleBounds
+        fun drawerIsOpen(): Boolean? {
+            val rootsList = try {
+                device.findObject(rootsListSelector)
+            } catch (_: StaleObjectException) {
+                return null
+            } ?: return false
+            val bounds = try {
+                rootsList.visibleBounds
+            } catch (_: StaleObjectException) {
+                // DocumentsUI rebuilt its accessibility tree between lookup
+                // and bounds access. The state is unknown; reacquire a fresh
+                // node on the next poll rather than treating it as closed.
+                return null
+            }
             return !bounds.isEmpty && bounds.width() > device.displayWidth / 2
         }
 
-        if (!drawerIsOpen()) return
+        val openDeadline = SystemClock.elapsedRealtime() + 3_000L
+        var drawerKnownOpen = false
+        while (SystemClock.elapsedRealtime() < openDeadline) {
+            when (drawerIsOpen()) {
+                false -> return
+                true -> {
+                    drawerKnownOpen = true
+                    break
+                }
+                null -> SystemClock.sleep(100L)
+            }
+        }
+        if (!drawerKnownOpen) {
+            throw AssertionError(
+                "Could not determine whether the DocumentsUI roots drawer was open; refusing to " +
+                    "tap the potentially covered fixture. Current package=" + device.currentPackageName
+            )
+        }
 
         device.pressBack()
-        val deadline = SystemClock.elapsedRealtime() + 3_000L
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (!drawerIsOpen()) {
-                Log.d(TAG, "Closed the DocumentsUI roots drawer after provider selection")
-                return
+        val closeDeadline = SystemClock.elapsedRealtime() + 3_000L
+        while (SystemClock.elapsedRealtime() < closeDeadline) {
+            when (drawerIsOpen()) {
+                false -> {
+                    Log.d(TAG, "Closed the DocumentsUI roots drawer after provider selection")
+                    return
+                }
+                true, null -> SystemClock.sleep(100L)
             }
-            SystemClock.sleep(100L)
         }
 
         val hierarchyFile = File(
