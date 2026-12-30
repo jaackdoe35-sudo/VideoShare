@@ -1,6 +1,14 @@
 # VideoShare 2.1
 
-VideoShare is a local Android video player designed to present selected videos full-screen while a user uses Android's own screen-sharing feature.
+VideoShare is a completed native Android video-presentation application developed for a school. Teachers used it to share recorded lessons with students during teaching sessions while preserving the videos' original visual quality.
+
+The application is designed to play selected recorded videos full-screen on the Android device so that a teacher can share the VideoShare app through the screen-sharing feature of a calling or teaching application. It does not need to re-encode or recompress the source video for presentation.
+
+## Real-world use
+
+- Developed for a school and used by teachers as part of lesson delivery.
+- Teachers selected recorded educational videos and presented them to students through screen sharing.
+- The presentation workflow was intended to retain the source video's quality rather than degrade it through unnecessary conversion or compression.
 
 ## Features
 
@@ -16,12 +24,12 @@ VideoShare is a local Android video player designed to present selected videos f
 
 ## Use
 
-1. Open VideoShare and choose one or more videos.
+1. Open VideoShare and choose one or more recorded lessons.
 2. Tap Present to start full-screen playback.
-3. Start screen or app sharing from the calling application and select VideoShare when that application and device support app sharing.
+3. Start screen or app sharing from the teaching/calling application and select VideoShare when that application and device support app sharing.
 4. Use End preview to return to the VideoShare controls.
 
-VideoShare does not control or modify WhatsApp or another calling application. Screen-sharing availability and app-selection behavior depend on the Android version, device, and calling application. The app does not bypass Android screen-capture consent or privacy indicators.
+VideoShare does not control or modify WhatsApp or another calling/teaching application. Screen-sharing availability and app-selection behavior depend on the Android version, device, and calling application. The app does not bypass Android screen-capture consent or privacy indicators.
 
 ## Build
 
